@@ -241,11 +241,11 @@ public class EusageReportsApiTest {
         .execute(Tuple.of(titleEntryId, titleId, titleName, printISSN, onlineISSN, publicationType));
   }
 
-  private static Future<RowSet<Row>> insertTitleMonograph(String titleEntryId,
-      String titleId, String titleName, String isbn) {
+  private static Future<RowSet<Row>> insertTitleBook(String titleEntryId,
+      String titleId, String titleName, String isbn, String publicationType) {
     return pool.preparedQuery("INSERT INTO " + titleEntriesTable(pool)
         + "(id, kbTitleId, kbTitleName, ISBN, publicationType) VALUES ($1, $2, $3, $4, $5)")
-    .execute(Tuple.of(titleEntryId, titleId, titleName, isbn, "monograph"));
+    .execute(Tuple.of(titleEntryId, titleId, titleName, isbn, publicationType));
   }
 
   private static Future<RowSet<Row>> insertTitleData(String titleEntryId,
@@ -348,8 +348,8 @@ public class EusageReportsApiTest {
         .compose(x -> insertTitleSerial(te12, t12, "Title 12", "1212-1111", "1212-2222", "journal"))
         .compose(x -> insertTitleSerial(te21, t21, "Title 21", "2121-1111", null, "serial"))
         .compose(x -> insertTitleSerial(te22, t22, "Title 22", null,        "2222-2222", "serial"))
-        .compose(x -> insertTitleMonograph(te31, t31, "Title 31", "3131313131"))
-        .compose(x -> insertTitleMonograph(te32, t32, "Title 32", "3232323232"))
+        .compose(x -> insertTitleBook(te31, t31, "Title 31", "3131313131", "book"))
+        .compose(x -> insertTitleBook(te32, t32, "Title 32", "3232323232", "monograph"))
         .compose(x -> insertTitleData(te11, "2020-03-01", "2020-04-01", "1999", false, 1, 2))
         .compose(x -> insertTitleData(te11, "2020-04-01", "2020-04-15", "1999", false, 2, 3))
         .compose(x -> insertTitleData(te11, "2020-04-15", "2020-05-01", "2000", false, 3, 3))
@@ -700,6 +700,21 @@ public class EusageReportsApiTest {
                   .put("accessCountsByPeriod", new JsonArray("[ 40, 0 ]"))
                   .put("publicationYear", "0001")
                   .encodePrettily()));
+        }));
+  }
+
+  @Test
+  public void reqsByPubYearBook(TestContext context) {
+    new EusageReportsApi(webClient)
+        .getReqsByPubYear(pool, false, true, a2, null, "2020-05", "2020-06", "1M")
+        .onComplete(context.asyncAssertSuccess(json -> {
+          assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
+          assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
+          assertThat((List<?>) json.getJsonArray("accessCountPeriods").getList(),
+              contains("0001", "2010"));
+          assertThat((List<?>) json.getJsonArray("totalItemRequestsByPeriod").getList(),
+              contains(40L, 2L));
+          assertThat(json.getJsonArray("items").size(), is(4));
         }));
   }
 
@@ -1709,6 +1724,10 @@ public class EusageReportsApiTest {
             context.assertEquals(5, records.size());
             context.assertEquals("Title 31", records.get(2).get(0));
             context.assertEquals("Title 32", records.get(3).get(0));
+            context.assertEquals("40", records.get(2).get(15));
+            context.assertEquals("20", records.get(2).get(16));
+            context.assertEquals("2", records.get(3).get(15));
+            context.assertEquals("1", records.get(3).get(16));
             context.assertEquals("Cost per request - total", header.get(17));
           } catch (IOException e) {
             context.fail(e);

@@ -1775,8 +1775,8 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     if (isJournal == null) {
       return "";
     }
-    return isJournal ? " AND (publicationType = 'serial' OR publicationType = 'journal')"
-        : " AND publicationType = 'monograph'";
+    return isJournal ? " AND publicationType IN ('serial', 'journal') "
+        : " AND publicationType IN ('monograph', 'book') ";
   }
 
   static Future<RowSet<Row>> getTitlesCost(TenantPgPool pool, Boolean isJournal, boolean includeOA,
