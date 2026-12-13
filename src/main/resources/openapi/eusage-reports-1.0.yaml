@@ -575,7 +575,7 @@ components:
           description: "Digital Object identifier"
         publicationType:
           type: string
-          description: "publication type from ERM ('serial', 'monograph')"
+          description: "publication type from ERM (for example, 'serial', 'journal', 'monograph', 'book', or 'database')"
       required:
         - id
     resultInfo:

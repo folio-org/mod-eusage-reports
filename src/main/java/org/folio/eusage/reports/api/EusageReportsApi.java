@@ -1561,26 +1561,21 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Boolean getJournalFromFormat(RoutingContext ctx, String def) {
+  Format getFormat(RoutingContext ctx, Format defaultFormat) {
     String format = ctx.request().params().get("format");
     if (format == null) {
-      format = def;
+      return defaultFormat;
     }
-    switch (format) {
-      case "JOURNAL":
-        return Boolean.TRUE;
-      case "BOOK":
-        return Boolean.FALSE;
-      case "ALL":
-        return null;
-      default:
-        throw new IllegalArgumentException("format = " + format);
+    try {
+      return Format.valueOf(format);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("format = " + format, e);
     }
   }
 
   Future<Void> getUseOverTime(Vertx vertx, RoutingContext ctx) {
     TenantPgPool pool = TenantPgPool.pool(vertx, TenantUtil.tenant(ctx));
-    Boolean isJournal = getJournalFromFormat(ctx, "ALL");
+    Format format = getFormat(ctx, Format.ALL);
     boolean csv = "true".equalsIgnoreCase(ctx.request().params().get("csv"));
     boolean full = !"false".equalsIgnoreCase(ctx.request().params().get("full"));
     String agreementId = ctx.request().params().get("agreementId");
@@ -1589,7 +1584,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     String end = ctx.request().params().get("endDate");
     boolean includeOA = "true".equalsIgnoreCase(ctx.request().params().get("includeOA"));
 
-    return getUseOverTime(pool, isJournal, includeOA, agreementId, accessCountPeriod,
+    return getUseOverTime(pool, format, includeOA, agreementId, accessCountPeriod,
         start, end, csv, full)
         .map(res -> {
           ctx.response().setStatusCode(200);
@@ -1599,11 +1594,11 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<String> getUseOverTime(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<String> getUseOverTime(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end, boolean csv,
       boolean full) {
 
-    return getUseOverTime(pool, isJournal, includeOA, agreementId,
+    return getUseOverTime(pool, format, includeOA, agreementId,
         accessCountPeriod, start, end)
         .map(json -> {
           if (!full) {
@@ -1616,12 +1611,12 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<JsonObject> getUseOverTime(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<JsonObject> getUseOverTime(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end) {
 
     Periods periods = new Periods(start, end, accessCountPeriod);
     long t1 = System.nanoTime();
-    return getTitles(pool, isJournal, includeOA, agreementId, periods,
+    return getTitles(pool, format, includeOA, agreementId, periods,
         "title, publicationDate, openAccess")
         .map(rowSet -> {
           long t2 = System.nanoTime();
@@ -1635,11 +1630,11 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<String> getReqsByDateOfUse(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<String> getReqsByDateOfUse(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod,
       String start, String end, String yopInterval, boolean csv, boolean full) {
 
-    return getReqsByDateOfUse(pool, isJournal, includeOA, agreementId,
+    return getReqsByDateOfUse(pool, format, includeOA, agreementId,
         accessCountPeriod, start, end, yopInterval)
         .map(json -> {
           if (!full) {
@@ -1656,7 +1651,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     TenantPgPool pool = TenantPgPool.pool(vertx, TenantUtil.tenant(ctx));
     boolean csv = "true".equalsIgnoreCase(ctx.request().params().get("csv"));
     boolean full = !"false".equalsIgnoreCase(ctx.request().params().get("full"));
-    Boolean isJournal = getJournalFromFormat(ctx, "JOURNAL");
+    Format format = getFormat(ctx, Format.JOURNAL);
     String agreementId = ctx.request().params().get("agreementId");
     String accessCountPeriod = ctx.request().params().get("accessCountPeriod");
     String start = ctx.request().params().get("startDate");
@@ -1664,7 +1659,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     String yopInterval = ctx.request().params().get("yopInterval");
     boolean includeOA = "true".equalsIgnoreCase(ctx.request().params().get("includeOA"));
 
-    return getReqsByDateOfUse(pool, isJournal, includeOA, agreementId,
+    return getReqsByDateOfUse(pool, format, includeOA, agreementId,
         accessCountPeriod, start, end, yopInterval, csv, full)
         .map(res -> {
           ctx.response().setStatusCode(200);
@@ -1674,13 +1669,13 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<JsonObject> getReqsByDateOfUse(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<JsonObject> getReqsByDateOfUse(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end, String yopInterval) {
 
     Periods usePeriods = new Periods(start, end, accessCountPeriod);
     int pubPeriodsInMonths = yopInterval == null || "auto".equals(yopInterval)
         ? 12 : Periods.getPeriodInMonths(yopInterval);
-    return getTitles(pool, isJournal, includeOA, agreementId, usePeriods,
+    return getTitles(pool, format, includeOA, agreementId, usePeriods,
         "title, publicationDate, openAccess")
         .map(rowSet -> ReqsByDateOfUse.titlesToJsonObject(rowSet, agreementId,
             usePeriods, pubPeriodsInMonths));
@@ -1688,7 +1683,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
 
   Future<Void> getReqsByPubYear(Vertx vertx, RoutingContext ctx) {
     TenantPgPool pool = TenantPgPool.pool(vertx, TenantUtil.tenant(ctx));
-    Boolean isJournal = getJournalFromFormat(ctx, "JOURNAL");
+    Format format = getFormat(ctx, Format.JOURNAL);
     boolean csv = "true".equalsIgnoreCase(ctx.request().params().get("csv"));
     boolean full = !"false".equalsIgnoreCase(ctx.request().params().get("full"));
     boolean includeOA = "true".equalsIgnoreCase(ctx.request().params().get("includeOA"));
@@ -1698,7 +1693,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     String end = ctx.request().params().get("endDate");
     String periodOfUse = ctx.request().params().get("periodOfUse");
 
-    return getReqsByPubYear(pool, isJournal, includeOA, agreementId,
+    return getReqsByPubYear(pool, format, includeOA, agreementId,
         accessCountPeriod, start, end, periodOfUse, csv, full)
         .map(res -> {
           ctx.response().setStatusCode(200);
@@ -1708,11 +1703,11 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<String> getReqsByPubYear(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<String> getReqsByPubYear(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end,
       String periodOfUse, boolean csv, boolean full) {
 
-    return getReqsByPubYear(pool, isJournal, includeOA, agreementId,
+    return getReqsByPubYear(pool, format, includeOA, agreementId,
         accessCountPeriod, start, end, periodOfUse)
         .map(json -> {
           if (!full) {
@@ -1725,20 +1720,20 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<JsonObject> getReqsByPubYear(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<JsonObject> getReqsByPubYear(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end, String periodOfUse) {
 
     Periods usePeriods = new Periods(start, end, periodOfUse);
     int pubPeriodsInMonths = accessCountPeriod == null || "auto".equals(accessCountPeriod)
         ? 12 : Periods.getPeriodInMonths(accessCountPeriod);
 
-    return getTitles(pool, isJournal, includeOA, agreementId, usePeriods,
+    return getTitles(pool, format, includeOA, agreementId, usePeriods,
         "title, usageDateRange, openAccess")
         .map(rowSet -> ReqsByPubYear.titlesToJsonObject(rowSet, agreementId,
             usePeriods, pubPeriodsInMonths));
   }
 
-  static Future<RowSet<Row>> getTitles(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  static Future<RowSet<Row>> getTitles(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, Periods usePeriods, String orderBy) {
 
     String sql = "SELECT title_entries.kbTitleId AS kbId, kbTitleName AS title,"
@@ -1751,7 +1746,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         + " title_entries.kbTitleId = agreement_entries.kbTitleId OR"
         + " title_entries.kbTitleId = package_entries.kbTitleId"
         + " WHERE agreementId = $1"
-        + limitJournal(isJournal)
+        + format.filter()
         + " UNION "
         + "SELECT title_entries.kbTitleId AS kbId, kbTitleName AS title,"
         + " kbPackageId, kbPackageName, printISSN, onlineISSN, ISBN,"
@@ -1763,7 +1758,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         + " title_entries.kbTitleId = package_entries.kbTitleId"
         + " JOIN " + titleDataTable(pool) + " ON titleEntryId = title_entries.id"
         + " WHERE agreementId = $1"
-        + limitJournal(isJournal)
+        + format.filter()
         + "   AND daterange($2, $3) @> lower(usageDateRange)"
         +  (includeOA ? "" : " AND NOT openAccess")
         + " ORDER BY " + orderBy;
@@ -1771,15 +1766,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     return pool.execute(sql, Tuple.of(agreementId, usePeriods.startDate, usePeriods.endDate));
   }
 
-  static String limitJournal(Boolean isJournal) {
-    if (isJournal == null) {
-      return "";
-    }
-    return isJournal ? " AND (publicationType = 'serial' OR publicationType = 'journal')"
-        : " AND publicationType = 'monograph'";
-  }
-
-  static Future<RowSet<Row>> getTitlesCost(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  static Future<RowSet<Row>> getTitlesCost(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, Periods usePeriods) {
 
     String sql = "SELECT "
@@ -1796,7 +1783,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         + " title_entries.kbTitleId = agreement_entries.kbTitleId OR"
         + " title_entries.kbTitleId = package_entries.kbTitleId"
         + " WHERE agreementId = $1"
-        + limitJournal(isJournal)
+        + format.filter()
         + " UNION"
         + " SELECT "
         + " title_entries.kbTitleId AS kbId, kbTitleName AS title,"
@@ -1812,7 +1799,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         + " title_entries.kbTitleId = package_entries.kbTitleId"
         + " JOIN " + titleDataTable(pool) + " ON titleEntryId = title_entries.id"
         + " WHERE agreementId = $1"
-        + limitJournal(isJournal)
+        + format.filter()
         + "   AND daterange($2, $3) @> lower(usageDateRange)"
         +  (includeOA ? "" : " AND NOT openAccess");
 
@@ -1820,12 +1807,12 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
             Tuple.of(agreementId, usePeriods.startDate, usePeriods.endDate));
   }
 
-  Future<JsonObject> costPerUse(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<JsonObject> costPerUse(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end) {
 
     Periods periods = new Periods(start, end, accessCountPeriod);
     long t1 = System.nanoTime();
-    return getTitlesCost(pool, isJournal, includeOA, agreementId, periods)
+    return getTitlesCost(pool, format, includeOA, agreementId, periods)
         .map(rowSet -> {
           long t2 = System.nanoTime();
           JsonObject res = CostPerUse.titlesToJsonObject(rowSet, periods);
@@ -1838,11 +1825,11 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         });
   }
 
-  Future<String> getCostPerUse(TenantPgPool pool, Boolean isJournal, boolean includeOA,
+  Future<String> getCostPerUse(TenantPgPool pool, Format format, boolean includeOA,
       String agreementId, String accessCountPeriod, String start, String end,
       boolean csv, boolean full) {
 
-    return costPerUse(pool, isJournal, includeOA, agreementId, accessCountPeriod, start, end)
+    return costPerUse(pool, format, includeOA, agreementId, accessCountPeriod, start, end)
         .map(json -> {
           if (!full) {
             json.remove("items");
@@ -1856,7 +1843,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
 
   Future<Void> getCostPerUse(Vertx vertx, RoutingContext ctx) {
     TenantPgPool pool = TenantPgPool.pool(vertx, TenantUtil.tenant(ctx));
-    Boolean isJournal = getJournalFromFormat(ctx, "ALL");
+    Format format = getFormat(ctx, Format.ALL);
     boolean csv = "true".equalsIgnoreCase(ctx.request().params().get("csv"));
     boolean full = !"false".equalsIgnoreCase(ctx.request().params().get("full"));
     boolean includeOA = "true".equalsIgnoreCase(ctx.request().params().get("includeOA"));
@@ -1865,7 +1852,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     String start = ctx.request().params().get("startDate");
     String end = ctx.request().params().get("endDate");
 
-    return getCostPerUse(pool, isJournal, includeOA, agreementId, accessCountPeriod,
+    return getCostPerUse(pool, format, includeOA, agreementId, accessCountPeriod,
         start, end, csv, full)
         .map(res -> {
           ctx.response().setStatusCode(200);
