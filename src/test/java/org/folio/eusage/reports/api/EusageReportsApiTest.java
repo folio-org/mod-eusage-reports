@@ -367,13 +367,13 @@ public class EusageReportsApiTest {
         .mapEmpty();
   }
 
-  private Future<JsonObject> getUseOverTime(Boolean isJournal, Boolean includeOA, String agreementId, String accessCountPeriod, String start, String end) {
-    return new EusageReportsApi(webClient).getUseOverTime(pool, isJournal, includeOA, agreementId, accessCountPeriod, start, end);
+  private Future<JsonObject> getUseOverTime(Format format, Boolean includeOA, String agreementId, String accessCountPeriod, String start, String end) {
+    return new EusageReportsApi(webClient).getUseOverTime(pool, format, includeOA, agreementId, accessCountPeriod, start, end);
   }
 
   @Test
   public void useOverTime(TestContext context) {
-    getUseOverTime(true, true, a1, null, "2020-04", "2020-05")
+    getUseOverTime(Format.JOURNAL, true, a1, null, "2020-04", "2020-05")
     .onComplete(context.asyncAssertSuccess(json -> {
       assertThat(json.getString("agreementId"), is(a1));
       assertThat((List<?>) json.getJsonArray("accessCountPeriods").getList(), contains("2020-04", "2020-05"));
@@ -432,7 +432,7 @@ public class EusageReportsApiTest {
   @Test
   public void useOverTimePackage(TestContext context) {
     // similar to useOverTime test since a3 has same titles as a1.
-    getUseOverTime(true, true, a3, "auto", "2020-04", "2020-05")
+    getUseOverTime(Format.JOURNAL, true, a3, "auto", "2020-04", "2020-05")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getString("agreementId"), is(a3));
           assertThat((List<?>) json.getJsonArray("accessCountPeriods").getList(), contains("2020-04", "2020-05"));
@@ -479,7 +479,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeCsv(TestContext context) {
-    new EusageReportsApi(webClient).getUseOverTime(pool, true, true, a1, null,"2020-04", "2020-05", true, true)
+    new EusageReportsApi(webClient).getUseOverTime(pool, Format.JOURNAL, true, a1, null,"2020-04", "2020-05", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString("Title,Print ISSN,Online ISSN,ISBN,Access type,Metric Type,Reporting period total,2020-04,2020-05"));
           assertThat(res, containsString("Totals - total item requests,,,,,,56,22,34"));
@@ -490,7 +490,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeCsvAll(TestContext context) {
-    new EusageReportsApi(webClient).getUseOverTime(pool, null, true, a1, null,"2020-04", "2020-05", true, true)
+    new EusageReportsApi(webClient).getUseOverTime(pool, Format.ALL, true, a1, null,"2020-04", "2020-05", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString("Title,Print ISSN,Online ISSN,ISBN,Access type,Metric Type,Reporting period total,2020-04,2020-05"));
           assertThat(res, containsString("Totals - total item requests,,,,,,56,22,34"));
@@ -501,7 +501,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeCsvBook(TestContext context) {
-    new EusageReportsApi(webClient).getUseOverTime(pool, false, true, a2, null,"2020-05", "2020-06", true, true)
+    new EusageReportsApi(webClient).getUseOverTime(pool, Format.BOOK, true, a2, null,"2020-05", "2020-06", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString("Title,Print ISSN,Online ISSN,ISBN,Access type,Metric Type,Reporting period total,2020-05,2020-06"));
           assertThat(res, containsString("Totals - total item requests,,,,,,42,40,2"));
@@ -513,7 +513,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeOpenAccess(TestContext context) {
-    getUseOverTime(true, true, a2, null, "2020-06", "2020-06")
+    getUseOverTime(Format.JOURNAL, true, a2, null, "2020-06", "2020-06")
     .onComplete(context.asyncAssertSuccess(json -> {
       assertThat(json.getLong("totalItemRequestsTotal"), is(2L));
       assertThat(json.getLong("uniqueItemRequestsTotal"), is(1L));
@@ -530,7 +530,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeFormatAll(TestContext context) {
-    getUseOverTime(null, true, a3, "auto", "2020-04", "2020-05")
+    getUseOverTime(Format.ALL, true, a3, "auto", "2020-04", "2020-05")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getString("agreementId"), is(a3));
           assertThat((List<?>) json.getJsonArray("accessCountPeriods").getList(), contains("2020-04", "2020-05"));
@@ -544,7 +544,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeFormatBook(TestContext context) {
-    getUseOverTime(false, true, a3, "auto", "2020-04", "2020-05")
+    getUseOverTime(Format.BOOK, true, a3, "auto", "2020-04", "2020-05")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getString("agreementId"), is(a3));
           assertThat((List<?>) json.getJsonArray("accessCountPeriods").getList(), contains("2020-04", "2020-05"));
@@ -558,7 +558,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeAccessCountPeriod(TestContext context) {
-    getUseOverTime(true, true, a2, "4M", "2020", "2021")
+    getUseOverTime(Format.JOURNAL, true, a2, "4M", "2020", "2021")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat((List<?>) json.getJsonArray("accessCountPeriods").getList(),
               contains("2020-01 - 2020-04", "2020-05 - 2020-08", "2020-09 - 2020-12", "2021-01 - 2021-04"));
@@ -573,7 +573,7 @@ public class EusageReportsApiTest {
   @Test
   public void useOverTimeNoData(TestContext context) {
     // time periods without any data, totals should be 0
-    getUseOverTime(true, true, a2, null, "1999", "1999")
+    getUseOverTime(Format.JOURNAL, true, a2, null, "1999", "1999")
     .onComplete(context.asyncAssertSuccess(json -> {
       assertThat(json.getLong("totalItemRequestsTotal"), is(0L));
       assertThat(json.getLong("uniqueItemRequestsTotal"), is(0L));
@@ -584,7 +584,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeBook(TestContext context) {
-    getUseOverTime(false, true, a2, null, "2020-05", "2020-06")
+    getUseOverTime(Format.BOOK, true, a2, null, "2020-05", "2020-06")
     .onComplete(context.asyncAssertSuccess(json -> {
       assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
       assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -606,7 +606,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeAll(TestContext context) {
-    getUseOverTime(null, true, a2, null, "2020-05", "2020-06")
+    getUseOverTime(Format.ALL, true, a2, null, "2020-05", "2020-06")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(84L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(42L));
@@ -618,7 +618,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeJournal(TestContext context) {
-    getUseOverTime(true, true, a2, null, "2020-05", "2020-06")
+    getUseOverTime(Format.JOURNAL, true, a2, null, "2020-05", "2020-06")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -650,7 +650,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseJournal(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, true, true, a2, null, "2020-05", "2020-06", null)
+    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, Format.JOURNAL, true, a2, null, "2020-05", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -682,7 +682,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseBook(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, false, true, a2, null, "2020-05", "2020-06", null)
+    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, Format.BOOK, true, a2, null, "2020-05", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -706,7 +706,7 @@ public class EusageReportsApiTest {
   @Test
   public void reqsByPubYearBook(TestContext context) {
     new EusageReportsApi(webClient)
-        .getReqsByPubYear(pool, false, true, a2, null, "2020-05", "2020-06", "1M")
+        .getReqsByPubYear(pool, Format.BOOK, true, a2, null, "2020-05", "2020-06", "1M")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -720,7 +720,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseBookNoOA(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, false, false, a2, null, "2020-05", "2020-06", "5Y")
+    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, Format.BOOK, false, a2, null, "2020-05", "2020-06", "5Y")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(40L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(20L));
@@ -764,7 +764,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseAll(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, null, true, a2, null, "2020-05", "2020-06", null)
+    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, Format.ALL, true, a2, null, "2020-05", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(84L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(42L));
@@ -776,7 +776,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseNoPubYears(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, true, true, a1, null, "2005-02", "2005-06", "auto")
+    new EusageReportsApi(webClient).getReqsByDateOfUse(pool, Format.JOURNAL, true, a1, null, "2005-02", "2005-06", "auto")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(0L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(0L));
@@ -786,7 +786,7 @@ public class EusageReportsApiTest {
   @Test
   public void reqsByDateOfUse63(TestContext context) {
     new EusageReportsApi(webClient)
-        .getReqsByDateOfUse(pool, true, true, a1, null, "2020-02", "2020-06", null)
+        .getReqsByDateOfUse(pool, Format.JOURNAL, true, a1, null, "2020-02", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(59L));
@@ -885,7 +885,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByPubYear63(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByPubYear(pool, true, true, a1, null, "2020-02", "2020-06", "1M")
+    new EusageReportsApi(webClient).getReqsByPubYear(pool, Format.JOURNAL, true, a1, null, "2020-02", "2020-06", "1M")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(59L));
@@ -922,7 +922,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTime63(TestContext context) {
-    getUseOverTime(true, true, a1, null, "2020-02", "2020-06")
+    getUseOverTime(Format.JOURNAL, true, a1, null, "2020-02", "2020-06")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(59L));
@@ -954,7 +954,7 @@ public class EusageReportsApiTest {
   @Test
   public void reqsByDateOfUseYopInterval2Y(TestContext context) {
     new EusageReportsApi(webClient)
-        .getReqsByDateOfUse(pool, null, true, a1, null, "2020-02", "2020-06", "2Y")
+        .getReqsByDateOfUse(pool, Format.ALL, true, a1, null, "2020-02", "2020-06", "2Y")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(59L));
@@ -1098,7 +1098,7 @@ public class EusageReportsApiTest {
   private Future<JsonObject> getReqsByPubPeriod(boolean includeOA, String agreementId,
       String accessCountPeriod, String start, String end, String periodOfUse) {
 
-    return new EusageReportsApi(webClient).getReqsByPubYear(pool, true, includeOA, agreementId, accessCountPeriod, start, end, periodOfUse);
+    return new EusageReportsApi(webClient).getReqsByPubYear(pool, Format.JOURNAL, includeOA, agreementId, accessCountPeriod, start, end, periodOfUse);
   }
 
   @Test
@@ -1827,7 +1827,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByPubYearCsv(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByPubYear(pool, true, true, a1, null, "2020-04", "2020-08", "6M", true, true)
+    new EusageReportsApi(webClient).getReqsByPubYear(pool, Format.JOURNAL, true, a1, null, "2020-04", "2020-08", "6M", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString(",2020-01 - 2020-06,Controlled,"));
         }));
