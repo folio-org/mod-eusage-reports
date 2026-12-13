@@ -31,8 +31,8 @@ import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Tuple;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.folio.eusage.reports.PostgresRule;
 import org.folio.tlib.postgres.TenantPgPool;
-import org.folio.tlib.postgres.testing.TenantPgPoolContainer;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
@@ -43,7 +43,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.mockito.quality.Strictness;
-import org.testcontainers.containers.PostgreSQLContainer;
 import java.io.IOException;
 import java.io.StringReader;
 import java.time.LocalDate;
@@ -60,7 +59,7 @@ public class EusageReportsApiTest {
   public static RunTestOnContext runTestOnContext = new RunTestOnContext();
 
   @ClassRule
-  public static PostgreSQLContainer<?> postgresSQLContainer = TenantPgPoolContainer.create();
+  public static final PostgresRule postgres = new PostgresRule();
 
   private static Vertx vertx;
   private static WebClient webClient;
