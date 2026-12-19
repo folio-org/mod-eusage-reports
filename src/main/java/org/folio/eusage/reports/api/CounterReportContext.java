@@ -4,18 +4,17 @@ import io.vertx.ext.web.RoutingContext;
 import io.vertx.sqlclient.Tuple;
 import java.util.HashMap;
 import java.util.Map;
-import org.folio.tlib.postgres.TenantPgPool;
 
 public class CounterReportContext {
   Map<String, Tuple> entries = new HashMap<>();
 
   final RoutingContext ctx;
 
-  final TenantPgPool pool;
+  final DatabaseSchema db;
 
-  CounterReportContext(RoutingContext ctx, TenantPgPool pool) {
+  CounterReportContext(RoutingContext ctx, DatabaseSchema db) {
     this.ctx = ctx;
-    this.pool = pool;
+    this.db = db;
   }
 
   void addErmTitle(String type, String identifier, Tuple value) {
