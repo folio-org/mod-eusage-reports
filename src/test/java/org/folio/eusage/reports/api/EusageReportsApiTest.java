@@ -59,9 +59,8 @@ public class EusageReportsApiTest {
 
   private static Vertx vertx;
   private static WebClient webClient;
-  private static TenantPgPool pool;
   private static DatabaseSchema db;
-  private static String tenant = "tenant";
+  private static final String tenant = "tenant";
 
   @BeforeClass
   public static void beforeClass(TestContext context) {
@@ -69,13 +68,12 @@ public class EusageReportsApiTest {
     webClient = WebClient.create(vertx);
     TenantPgPool.setModule("mod-eusage-reports-api-test");
     db = DatabaseSchema.get(vertx, tenant);
-    pool = TenantPgPool.pool(vertx, tenant);
     db.execute(List.of(
-        "DROP SCHEMA IF EXISTS " + pool.getSchema() + " CASCADE",
-        "DROP ROLE IF EXISTS " + pool.getSchema(),
-        "CREATE ROLE " + pool.getSchema() + " PASSWORD 'tenant' NOSUPERUSER NOCREATEDB INHERIT LOGIN",
-        "GRANT " + pool.getSchema() + " TO CURRENT_USER",
-        "CREATE SCHEMA " + pool.getSchema() + " AUTHORIZATION " + pool.getSchema()
+        "DROP SCHEMA IF EXISTS " + db.schema() + " CASCADE",
+        "DROP ROLE IF EXISTS " + db.schema(),
+        "CREATE ROLE " + db.schema() + " PASSWORD 'tenant' NOSUPERUSER NOCREATEDB INHERIT LOGIN",
+        "GRANT " + db.schema() + " TO CURRENT_USER",
+        "CREATE SCHEMA " + db.schema() + " AUTHORIZATION " + db.schema()
     ))
     .compose(x -> new EusageReportsApi(webClient).postInit(vertx, tenant, new JsonObject().put("module_to", "1.1.1")))
     .compose(x -> loadSampleData())
@@ -208,7 +206,7 @@ public class EusageReportsApiTest {
   static String te32 = "3200000e-0000-4000-8000-000000000000";
 
   private static Future<RowSet<Row>> insertAgreement(String agreementId, String titleId, String packageId, JsonObject values) {
-    return pool.preparedQuery("INSERT INTO " + db.agreementEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.agreementEntriesTable()
             + "(id, agreementId, kbTitleId, kbPackageId, "
             + "orderType, poLineNumber, invoiceNumber, subscriptionDateRange, fiscalYearRange, coverageDateRanges, "
             + "encumberedCost, invoicedCost)"
@@ -225,14 +223,14 @@ public class EusageReportsApiTest {
   }
 
   private static Future<RowSet<Row>> insertPackageEntry(String packageId, String packageName, String titleId) {
-    return pool.preparedQuery("INSERT INTO " + db.packageEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.packageEntriesTable()
         + "(kbPackageId, kbPackageName, kbTitleId) VALUES ($1, $2, $3)")
     .execute(Tuple.of(packageId, packageName, titleId));
   }
 
   private static Future<RowSet<Row>> insertTitleSerial(String titleEntryId, String titleId,
       String titleName, String printISSN, String onlineISSN, String publicationType) {
-    return pool.preparedQuery("INSERT INTO " + db.titleEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.titleEntriesTable()
             + "(id, kbTitleId, kbTitleName, printISSN, onlineISSN, publicationType)"
             +" VALUES ($1, $2, $3, $4, $5, $6)")
         .execute(Tuple.of(titleEntryId, titleId, titleName, printISSN, onlineISSN, publicationType));
@@ -240,7 +238,7 @@ public class EusageReportsApiTest {
 
   private static Future<RowSet<Row>> insertTitleBook(String titleEntryId,
       String titleId, String titleName, String isbn, String publicationType) {
-    return pool.preparedQuery("INSERT INTO " + db.titleEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.titleEntriesTable()
         + "(id, kbTitleId, kbTitleName, ISBN, publicationType) VALUES ($1, $2, $3, $4, $5)")
     .execute(Tuple.of(titleEntryId, titleId, titleName, isbn, publicationType));
   }
@@ -249,7 +247,7 @@ public class EusageReportsApiTest {
       String dateStart, String dateEnd, String publicationYear,
       boolean openAccess, int uniqueAccessCount, int totalAccessCount) {
 
-    return pool.preparedQuery("INSERT INTO " + db.titleDataTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.titleDataTable()
         + "(id, titleEntryId, usageDateRange, publicationDate, openAccess, uniqueAccessCount, totalAccessCount) "
         + "VALUES ($1, $2, daterange($3::text::date, $4::text::date), $5::text::date, $6, $7, $8)")
     .execute(Tuple.of(UUID.randomUUID(), titleEntryId, dateStart, dateEnd, publicationYear + "-01-01",
@@ -1067,8 +1065,8 @@ public class EusageReportsApiTest {
 
   private void floorMonths(TestContext context, String date, int months, String expected) {
     assertThat(Periods.floorMonths(LocalDate.parse(date), months).toString(), is(expected));
-    String sql = "SELECT " + pool.getSchema() + ".floor_months('" + date + "'::date, " + months + ")";
-    pool.query(sql).execute().onComplete(context.asyncAssertSuccess(res -> {
+    String sql = "SELECT " + db.schema() + ".floor_months('" + date + "'::date, " + months + ")";
+    db.pool().query(sql).execute().onComplete(context.asyncAssertSuccess(res -> {
       assertThat(sql, res.iterator().next().getLocalDate(0).toString(), is(expected));
     }));
   }

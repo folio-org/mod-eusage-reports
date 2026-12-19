@@ -258,7 +258,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
       pos++;
     }
     log.info("cnt={}", countQuery.toString());
-    return db.getConnection()
+    return db.getOrMakeConnection()
         .compose(sqlConnection -> streamResult(ctx, sqlConnection, query, countQuery.toString(),
             property, facets, handler)
             .onFailure(x -> sqlConnection.close()));
@@ -422,10 +422,9 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * including a decision to leave a title unmatched.
    */
   Future<Void> postReportTitles(Vertx vertx, RoutingContext ctx) {
-    DatabaseSchema db = DatabaseSchema.get(vertx, ctx);
     ValidatedRequest request = ctx.get(RouterBuilder.KEY_META_DATA_VALIDATED_REQUEST);
-    return db.getConnection()
-        .compose(sqlConnection -> {
+    return DatabaseSchema.getConnected(vertx, ctx)
+        .compose(cdb -> {
           Future<Object> future = Future.succeededFuture();
           final JsonArray titles = request.getBody().getJsonObject().getJsonArray("titles");
           for (int i = 0; i < titles.size(); i++) {
@@ -435,7 +434,8 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
             String kbTitleIdStr = titleEntry.getString("kbTitleId");
             Boolean kbManualMatch = titleEntry.getBoolean("kbManualMatch", true);
             future = future.compose(x ->
-                sqlConnection.preparedQuery("UPDATE " + db.titleEntriesTable()
+                cdb.connection().preparedQuery(
+                    "UPDATE " + cdb.titleEntriesTable()
                         + " SET"
                         + " kbTitleName = $2,"
                         + " kbTitleId = $3,"
@@ -451,7 +451,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
                     }));
           }
           return future
-              .eventually(sqlConnection::close)
+              .eventually(cdb.connection()::close)
               .onFailure(x -> log.error(x.getMessage(), x));
         })
         .compose(x -> {
@@ -1064,8 +1064,9 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     if (okapiUrl == null) {
       return Future.failedFuture("Missing " + XOkapiHeaders.URL);
     }
-    DatabaseSchema db = DatabaseSchema.get(vertx, ctx);
-    return populateCounterReportTitles(new CounterReportContext(ctx, db), id, providerId,0);
+    return populateCounterReportTitles(
+        new CounterReportContext(ctx, DatabaseSchema.get(vertx, ctx)),
+        id, providerId,0);
   }
 
   /**
@@ -1088,7 +1089,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     List<Future<Void>> futures = new ArrayList<>();
     AtomicInteger pathSize = new AtomicInteger(id != null ? 1 : 0);
     AtomicInteger totalRecords = new AtomicInteger(0);
-    return context.db.getConnection().compose(con -> {
+    return context.db.getOrMakeConnection().compose(con -> {
       populateCounterReportHandle(context, parser, futures, pathSize, totalRecords, con);
       parser.exceptionHandler(x -> {
         log.error("GET {} returned bad JSON: {}", uri, x.getMessage(), x);
@@ -1517,12 +1518,12 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
   /**
    * Select the first usable date range from the coverage periods supplied for an entitlement.
    */
-  static String getRanges(JsonArray ar, String startProp, String endProp) {
+  static String getRanges(JsonArray ar) {
     if (ar == null) {
       return null;
     }
     for (int i = 0; i < ar.size(); i++) {
-      String range = getRange(ar.getJsonObject(i), startProp, endProp);
+      String range = getRange(ar.getJsonObject(i), "startDate", "endDate");
       if (range != null) {
         return range;
       }
@@ -1553,7 +1554,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
       JsonObject resourceObject = agreementLine.getJsonObject("resource");
       JsonObject underScoreObject = resourceObject.getJsonObject("_object");
       JsonArray coverage = resourceObject.getJsonArray("coverage");
-      String coverageDateRanges = getRanges(coverage, "startDate", "endDate");
+      String coverageDateRanges = getRanges(coverage);
       final String resourceClass = resourceObject.getString("class");
       JsonObject titleInstance = null;
       if (!resourceClass.equals("org.olf.kb.Pkg")) {
@@ -1694,7 +1695,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     }
     final UUID agreementId = UUID.fromString(agreementIdStr);
     DatabaseSchema db = DatabaseSchema.get(vertx, ctx);
-    return db.getConnection().compose(con -> con.begin()
+    return db.getOrMakeConnection().compose(con -> con.begin()
         .compose(tx ->
             agreementExists(ctx, agreementId)
                 .compose(exists -> {

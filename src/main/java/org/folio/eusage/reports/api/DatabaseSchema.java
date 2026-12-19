@@ -14,18 +14,34 @@ import org.folio.tlib.util.TenantUtil;
 
 public class DatabaseSchema {
 
-  final TenantPgPool pool;
+  private TenantPgPool pool;
+  private SqlConnection sqlConnection;
 
   private DatabaseSchema(Vertx vertx, String tenant) {
     this.pool = TenantPgPool.pool(vertx, tenant);
+  }
+
+  public static DatabaseSchema get(Vertx vertx, RoutingContext ctx) {
+    return get(vertx, TenantUtil.tenant(ctx));
   }
 
   public static DatabaseSchema get(Vertx vertx, String tenant) {
     return new DatabaseSchema(vertx, tenant);
   }
 
-  public static DatabaseSchema get(Vertx vertx, RoutingContext context) {
-    return get(vertx, TenantUtil.tenant(context));
+  public static Future<DatabaseSchema> getConnected(Vertx vertx, String tenant) {
+    DatabaseSchema instance = new DatabaseSchema(vertx, tenant);
+    instance.pool = TenantPgPool.pool(vertx, tenant);
+    return instance.pool.getConnection().compose(connection ->
+        {
+          instance.sqlConnection = connection;
+          return Future.succeededFuture(instance);
+        }
+    );
+  }
+
+  public static Future<DatabaseSchema> getConnected(Vertx vertx, RoutingContext context) {
+    return getConnected(vertx, TenantUtil.tenant(context));
   }
 
   public String titleEntriesTable() {
@@ -52,8 +68,29 @@ public class DatabaseSchema {
     return pool.getSchema() + ".status";
   }
 
-  public Future<SqlConnection> getConnection() {
-    return pool.getConnection();
+  public Future<SqlConnection> getOrMakeConnection() {
+    if (sqlConnection == null) {
+      return pool.getConnection();
+    } else {
+      return Future.succeededFuture(sqlConnection);
+    }
+  }
+
+  /**
+   * To successfully invoke this method, either the class was instantiated with {@code getConnected()}
+   * or the connection was created with {@code getOrMakeConnection()} before this. Otherwise, a null
+   * pointer exception is thrown.
+   */
+  public SqlConnection connection() {
+    return sqlConnection;
+  }
+
+  public TenantPgPool pool() {
+    return pool;
+  }
+
+  public String schema() {
+    return pool.getSchema();
   }
 
   public Future<RowSet<Row>> execute(String s, Tuple tuple) {
