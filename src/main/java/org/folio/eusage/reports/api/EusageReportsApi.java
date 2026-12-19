@@ -220,10 +220,10 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * Serve a paginated collection from a single SQL source when the endpoint needs neither facets
    * nor duplicate elimination.
    */
-  static Future<Void> streamResult(RoutingContext ctx, DatabaseSchema db, String distinct,
+  static Future<Void> streamResult(RoutingContext ctx, DatabaseSchema db,
                                    String from, String orderByClause, String property, Function<Row, JsonObject> handler) {
 
-    return streamResult(ctx, db, distinct, distinct, List.of(from), Collections.EMPTY_LIST,
+    return streamResult(ctx, db, null, null, List.of(from), Collections.EMPTY_LIST,
         orderByClause, property, handler);
   }
 
@@ -482,7 +482,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     if (cqlWhere != null) {
       from = from + " WHERE " + cqlWhere;
     }
-    return streamResult(ctx, db, null, from, pgCqlQuery.getOrderByClause(), "packages",
+    return streamResult(ctx, db, from, pgCqlQuery.getOrderByClause(), "packages",
         row -> new JsonObject()
             .put("kbPackageId", row.getUUID("kbpackageid"))
             .put("kbPackageName", row.getString("kbpackagename"))
@@ -511,7 +511,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     if (cqlWhere != null) {
       from = from + " WHERE " + cqlWhere;
     }
-    return streamResult(ctx, db, null, from, pgCqlQuery.getOrderByClause(), "data",
+    return streamResult(ctx, db, from, pgCqlQuery.getOrderByClause(), "data",
         row -> {
           JsonObject obj = new JsonObject()
               .put("id", row.getUUID("id"))
@@ -1196,7 +1196,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
       from = from + " WHERE " + cqlWhere;
     }
 
-    return streamResult(ctx, db, null, from, pgCqlQuery.getOrderByClause(),
+    return streamResult(ctx, db, from, pgCqlQuery.getOrderByClause(),
         "data", row ->
             new JsonObject()
                 .put("id", row.getUUID("id"))
