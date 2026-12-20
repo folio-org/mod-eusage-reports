@@ -10,9 +10,9 @@ public class CounterReportContext {
 
   final RoutingContext ctx;
 
-  final DatabaseSchema db;
+  final EusageDb db;
 
-  CounterReportContext(RoutingContext ctx, DatabaseSchema db) {
+  CounterReportContext(RoutingContext ctx, EusageDb db) {
     this.ctx = ctx;
     this.db = db;
   }

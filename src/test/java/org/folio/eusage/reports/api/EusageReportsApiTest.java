@@ -7,6 +7,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.verify;
@@ -59,7 +60,7 @@ public class EusageReportsApiTest {
 
   private static Vertx vertx;
   private static WebClient webClient;
-  private static DatabaseSchema db;
+  private static EusageDb db;
   private static final String tenant = "tenant";
 
   @BeforeClass
@@ -67,7 +68,7 @@ public class EusageReportsApiTest {
     vertx = runTestOnContext.vertx();
     webClient = WebClient.create(vertx);
     TenantPgPool.setModule("mod-eusage-reports-api-test");
-    db = DatabaseSchema.get(vertx, tenant);
+    db = EusageDb.instance(vertx, tenant);
     db.execute(List.of(
         "DROP SCHEMA IF EXISTS " + db.schema() + " CASCADE",
         "DROP ROLE IF EXISTS " + db.schema(),
@@ -86,11 +87,23 @@ public class EusageReportsApiTest {
   }
 
   @Test
+  public void testEusageDbConnection(TestContext context) {
+    EusageDb db = EusageDb.instance(vertx, tenant);
+    try {
+      db.connection().close();
+      fail("IllegalStateException not thrown as expected.");
+    } catch (IllegalStateException ise) {
+      assertThat("IllegalStateException is thrown", ise.getMessage().contains("Attempt to use uninstantiated SQL connection."));
+    }
+  }
+
+  @Test
   public void testPopulateAgreementLine(TestContext context) {
     EusageReportsApi api = new EusageReportsApi(webClient);
+    AgreementLines agreementLines = new AgreementLines(api);
     UUID agreementId = UUID.randomUUID();
 
-    api.populateAgreementLine( null, null, new JsonObject(), agreementId, null)
+    agreementLines.populateAgreementLine( null, new JsonObject(), agreementId, null)
         .onComplete(context.asyncAssertFailure(x ->
             context.assertTrue(x.getMessage().contains("Failed to decode agreement line:"), x.getMessage())));
   }
@@ -116,7 +129,7 @@ public class EusageReportsApiTest {
     when(ctx.request().params().get("agreementId")).thenReturn(UUID.randomUUID().toString());
     when(ctx.request().params().get("startDate")).thenReturn(startDate);
     when(ctx.request().params().get("endDate")).thenReturn(endDate);
-    return new EusageReportsApi(webClient).getUseOverTime(vertx, ctx)
+    return new UsageReports().getUseOverTime(vertx, ctx)
     .map(x -> {
       ArgumentCaptor<String> argument = ArgumentCaptor.forClass(String.class);
       verify(ctx.response()).end(argument.capture());
@@ -363,7 +376,7 @@ public class EusageReportsApiTest {
   }
 
   private Future<JsonObject> getUseOverTime(Format format, Boolean includeOA, String agreementId, String accessCountPeriod, String start, String end) {
-    return new EusageReportsApi(webClient).getUseOverTime(db, format, includeOA, agreementId, accessCountPeriod, start, end);
+    return new UsageReports().getUseOverTime(db, format, includeOA, agreementId, accessCountPeriod, start, end);
   }
 
   @Test
@@ -474,7 +487,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeCsv(TestContext context) {
-    new EusageReportsApi(webClient).getUseOverTime(db, Format.JOURNAL, true, a1, null,"2020-04", "2020-05", true, true)
+    new UsageReports().getUseOverTime(db, Format.JOURNAL, true, a1, null,"2020-04", "2020-05", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString("Title,Print ISSN,Online ISSN,ISBN,Access type,Metric Type,Reporting period total,2020-04,2020-05"));
           assertThat(res, containsString("Totals - total item requests,,,,,,56,22,34"));
@@ -485,7 +498,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeCsvAll(TestContext context) {
-    new EusageReportsApi(webClient).getUseOverTime(db, Format.ALL, true, a1, null,"2020-04", "2020-05", true, true)
+    new UsageReports().getUseOverTime(db, Format.ALL, true, a1, null,"2020-04", "2020-05", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString("Title,Print ISSN,Online ISSN,ISBN,Access type,Metric Type,Reporting period total,2020-04,2020-05"));
           assertThat(res, containsString("Totals - total item requests,,,,,,56,22,34"));
@@ -496,7 +509,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void useOverTimeCsvBook(TestContext context) {
-    new EusageReportsApi(webClient).getUseOverTime(db, Format.BOOK, true, a2, null,"2020-05", "2020-06", true, true)
+    new UsageReports().getUseOverTime(db, Format.BOOK, true, a2, null,"2020-05", "2020-06", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString("Title,Print ISSN,Online ISSN,ISBN,Access type,Metric Type,Reporting period total,2020-05,2020-06"));
           assertThat(res, containsString("Totals - total item requests,,,,,,42,40,2"));
@@ -645,7 +658,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseJournal(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(db, Format.JOURNAL, true, a2, null, "2020-05", "2020-06", null)
+    new UsageReports().getReqsByDateOfUse(db, Format.JOURNAL, true, a2, null, "2020-05", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -677,7 +690,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseBook(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(db, Format.BOOK, true, a2, null, "2020-05", "2020-06", null)
+    new UsageReports().getReqsByDateOfUse(db, Format.BOOK, true, a2, null, "2020-05", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(21L));
@@ -700,7 +713,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByPubYearBook(TestContext context) {
-    new EusageReportsApi(webClient)
+    new UsageReports()
         .getReqsByPubYear(db, Format.BOOK, true, a2, null, "2020-05", "2020-06", "1M")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(42L));
@@ -715,7 +728,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseBookNoOA(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(db, Format.BOOK, false, a2, null, "2020-05", "2020-06", "5Y")
+    new UsageReports().getReqsByDateOfUse(db, Format.BOOK, false, a2, null, "2020-05", "2020-06", "5Y")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(40L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(20L));
@@ -759,7 +772,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseAll(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(db, Format.ALL, true, a2, null, "2020-05", "2020-06", null)
+    new UsageReports().getReqsByDateOfUse(db, Format.ALL, true, a2, null, "2020-05", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(84L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(42L));
@@ -771,7 +784,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseNoPubYears(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByDateOfUse(db, Format.JOURNAL, true, a1, null, "2005-02", "2005-06", "auto")
+    new UsageReports().getReqsByDateOfUse(db, Format.JOURNAL, true, a1, null, "2005-02", "2005-06", "auto")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(0L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(0L));
@@ -780,7 +793,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUse63(TestContext context) {
-    new EusageReportsApi(webClient)
+    new UsageReports()
         .getReqsByDateOfUse(db, Format.JOURNAL, true, a1, null, "2020-02", "2020-06", null)
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
@@ -880,7 +893,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByPubYear63(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByPubYear(db, Format.JOURNAL, true, a1, null, "2020-02", "2020-06", "1M")
+    new UsageReports().getReqsByPubYear(db, Format.JOURNAL, true, a1, null, "2020-02", "2020-06", "1M")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
           assertThat(json.getLong("uniqueItemRequestsTotal"), is(59L));
@@ -937,7 +950,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
     when(routingContext.request().params().get("format")).thenReturn("JOURNAL");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -948,7 +961,7 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByDateOfUseYopInterval2Y(TestContext context) {
-    new EusageReportsApi(webClient)
+    new UsageReports()
         .getReqsByDateOfUse(db, Format.ALL, true, a1, null, "2020-02", "2020-06", "2Y")
         .onComplete(context.asyncAssertSuccess(json -> {
           assertThat(json.getLong("totalItemRequestsTotal"), is(99L));
@@ -996,7 +1009,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getReqsByDateOfUse(vertx, routingContext)
+    new UsageReports().getReqsByDateOfUse(vertx, routingContext)
     .onComplete(context.asyncAssertSuccess(x -> {
       ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
       verify(routingContext.response()).end(body.capture());
@@ -1029,7 +1042,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getReqsByDateOfUse(vertx, routingContext)
+    new UsageReports().getReqsByDateOfUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1052,7 +1065,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getReqsByDateOfUse(vertx, routingContext)
+    new UsageReports().getReqsByDateOfUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1093,7 +1106,7 @@ public class EusageReportsApiTest {
   private Future<JsonObject> getReqsByPubPeriod(boolean includeOA, String agreementId,
       String accessCountPeriod, String start, String end, String periodOfUse) {
 
-    return new EusageReportsApi(webClient).getReqsByPubYear(db, Format.JOURNAL, includeOA, agreementId, accessCountPeriod, start, end, periodOfUse);
+    return new UsageReports().getReqsByPubYear(db, Format.JOURNAL, includeOA, agreementId, accessCountPeriod, start, end, periodOfUse);
   }
 
   @Test
@@ -1108,7 +1121,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("periodOfUse")).thenReturn("6M");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getReqsByPubYear(vertx, routingContext)
+    new UsageReports().getReqsByPubYear(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1145,7 +1158,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("periodOfUse")).thenReturn("6M");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getReqsByPubYear(vertx, routingContext)
+    new UsageReports().getReqsByPubYear(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1171,7 +1184,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("periodOfUse")).thenReturn("6M");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getReqsByPubYear(vertx, routingContext)
+    new UsageReports().getReqsByPubYear(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1244,7 +1257,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-04");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1272,7 +1285,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-04");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1326,7 +1339,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-04");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1365,7 +1378,7 @@ public class EusageReportsApiTest {
                             Usage: 05: 40
                      t32:   cost (year) 210 but is OA
      */
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1396,7 +1409,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-04");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1421,7 +1434,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-04");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-07");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1464,7 +1477,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
     when(routingContext.request().params().get("accessCountPeriod")).thenReturn("1Y");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1524,7 +1537,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("endDate")).thenReturn("2020-08");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
     when(routingContext.request().params().get("accessCountPeriod")).thenReturn("5Y");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1568,7 +1581,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2022-01");
     when(routingContext.request().params().get("endDate")).thenReturn("2022-02");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1594,7 +1607,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1629,7 +1642,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1700,7 +1713,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1741,7 +1754,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1783,7 +1796,7 @@ public class EusageReportsApiTest {
     when(routingContext.request().params().get("startDate")).thenReturn("2020-05");
     when(routingContext.request().params().get("endDate")).thenReturn("2020-06");
     when(routingContext.request().params().get("includeOA")).thenReturn("true");
-    new EusageReportsApi(webClient).getCostPerUse(vertx, routingContext)
+    new UsageReports().getCostPerUse(vertx, routingContext)
         .onComplete(context.asyncAssertSuccess(x -> {
           ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
           verify(routingContext.response()).end(body.capture());
@@ -1822,7 +1835,8 @@ public class EusageReportsApiTest {
 
   @Test
   public void reqsByPubYearCsv(TestContext context) {
-    new EusageReportsApi(webClient).getReqsByPubYear(db, Format.JOURNAL, true, a1, null, "2020-04", "2020-08", "6M", true, true)
+    new UsageReports()
+        .getReqsByPubYear(db, Format.JOURNAL, true, a1, null, "2020-04", "2020-08", "6M", true, true)
         .onComplete(context.asyncAssertSuccess(res -> {
           assertThat(res, containsString(",2020-01 - 2020-06,Controlled,"));
         }));

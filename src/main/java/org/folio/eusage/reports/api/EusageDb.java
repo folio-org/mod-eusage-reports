@@ -11,26 +11,25 @@ import java.util.List;
 import org.folio.tlib.postgres.TenantPgPool;
 import org.folio.tlib.util.TenantUtil;
 
-
-public class DatabaseSchema {
+public class EusageDb {
 
   private TenantPgPool pool;
   private SqlConnection sqlConnection;
 
-  private DatabaseSchema(Vertx vertx, String tenant) {
+  private EusageDb(Vertx vertx, String tenant) {
     this.pool = TenantPgPool.pool(vertx, tenant);
   }
 
-  public static DatabaseSchema get(Vertx vertx, RoutingContext ctx) {
-    return get(vertx, TenantUtil.tenant(ctx));
+  public static EusageDb instance(Vertx vertx, RoutingContext ctx) {
+    return instance(vertx, TenantUtil.tenant(ctx));
   }
 
-  public static DatabaseSchema get(Vertx vertx, String tenant) {
-    return new DatabaseSchema(vertx, tenant);
+  public static EusageDb instance(Vertx vertx, String tenant) {
+    return new EusageDb(vertx, tenant);
   }
 
-  public static Future<DatabaseSchema> getConnected(Vertx vertx, String tenant) {
-    DatabaseSchema instance = new DatabaseSchema(vertx, tenant);
+  public static Future<EusageDb> instanceConnect(Vertx vertx, String tenant) {
+    EusageDb instance = new EusageDb(vertx, tenant);
     instance.pool = TenantPgPool.pool(vertx, tenant);
     return instance.pool.getConnection().compose(connection ->
         {
@@ -40,8 +39,8 @@ public class DatabaseSchema {
     );
   }
 
-  public static Future<DatabaseSchema> getConnected(Vertx vertx, RoutingContext context) {
-    return getConnected(vertx, TenantUtil.tenant(context));
+  public static Future<EusageDb> instanceConnect(Vertx vertx, RoutingContext context) {
+    return instanceConnect(vertx, TenantUtil.tenant(context));
   }
 
   public String titleEntriesTable() {
@@ -70,18 +69,21 @@ public class DatabaseSchema {
 
   public Future<SqlConnection> getOrMakeConnection() {
     if (sqlConnection == null) {
-      return pool.getConnection();
+      return pool.getConnection().compose(con -> {
+        sqlConnection = con;
+        return Future.succeededFuture(sqlConnection);
+      });
     } else {
       return Future.succeededFuture(sqlConnection);
     }
   }
 
-  /**
-   * To successfully invoke this method, either the class was instantiated with {@code getConnected()}
-   * or the connection was created with {@code getOrMakeConnection()} before this. Otherwise, a null
-   * pointer exception is thrown.
-   */
   public SqlConnection connection() {
+    if (sqlConnection == null) {
+      throw new IllegalStateException(
+          "Attempt to use uninstantiated SQL connection. "
+              + "Construct with getConnected() or invoke getOrMakeConnection() after construction before use.");
+    }
     return sqlConnection;
   }
 
@@ -234,5 +236,4 @@ public class DatabaseSchema {
             + "$$ LANGUAGE SQL IMMUTABLE STRICT"
     ));
   }
-
 }
