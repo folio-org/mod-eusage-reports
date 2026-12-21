@@ -33,11 +33,7 @@ public class EusageDb {
    */
   public static Future<EusageDb> instanceConnect(Vertx vertx, String tenant) {
     EusageDb instance = new EusageDb(vertx, tenant);
-    instance.pool = TenantPgPool.pool(vertx, tenant);
-    return instance.pool.getConnection().compose(connection -> {
-      instance.sqlConnection = connection;
-      return Future.succeededFuture(instance);
-    });
+    return instance.getOrMakeConnection().map(instance);
   }
 
   public static Future<EusageDb> instanceConnect(Vertx vertx, RoutingContext context) {
@@ -75,6 +71,11 @@ public class EusageDb {
     if (sqlConnection == null) {
       return pool.getConnection().compose(con -> {
         sqlConnection = con;
+        con.closeHandler(e -> {
+          if (con == sqlConnection) {
+            sqlConnection = null;
+          }
+        });
         return Future.succeededFuture(sqlConnection);
       });
     } else {
@@ -95,6 +96,15 @@ public class EusageDb {
               + "before use.");
     }
     return sqlConnection;
+  }
+
+  /**
+   * Cleans up connection cache in EusageDb when connection is closed.
+   */
+  public Future<Void> closeConnection() {
+    SqlConnection con = sqlConnection;
+    sqlConnection = null;
+    return con == null ? Future.succeededFuture() : con.close();
   }
 
   public TenantPgPool pool() {

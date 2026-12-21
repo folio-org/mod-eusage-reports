@@ -90,7 +90,7 @@ public class CounterReports50 {
         promise.tryFail("GET " + uri + " returned bad JSON: " + x.getMessage());
       });
       parser.endHandler(e ->
-          Future.all(futures)
+          Future.join(futures)
               .onComplete(x -> promise.handle(x.mapEmpty()))
       );
       return api.getRequest(context.ctx, uri)
@@ -106,7 +106,7 @@ public class CounterReports50 {
             }
             return promise.future().map(true);
           })
-          .eventually(con::close)
+          .eventually(() -> Future.join(futures).eventually(con::close))
           .compose(res -> {
             if (offset + limit >= totalRecords.get()) {
               return Future.succeededFuture(res);

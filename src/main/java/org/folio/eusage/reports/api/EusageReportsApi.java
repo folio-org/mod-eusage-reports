@@ -22,7 +22,6 @@ import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowIterator;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.RowStream;
-import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -174,13 +173,13 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * Stream query rows as JSON using the collection's row mapper. Run the count query after the
    * last row so the response can include totals without buffering the collection.
    */
-  static Future<Void> streamResult(RoutingContext ctx, SqlConnection sqlConnection,
+  static Future<Void> streamResult(RoutingContext ctx, EusageDb db,
       String query, String cnt, String property, List<String[]> facets,
       Function<Row, JsonObject> handler) {
 
-    return sqlConnection.prepare(query)
+    return db.connection().prepare(query)
         .compose(pq ->
-            sqlConnection.begin().compose(tx -> {
+            db.connection().begin().compose(tx -> {
               ctx.response().setChunked(true);
               ctx.response().putHeader("Content-Type", "application/json");
               ctx.response().write("{ \"" + property + "\" : [");
@@ -193,17 +192,17 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
                 JsonObject response = handler.apply(row);
                 ctx.response().write(copyWithoutNulls(response).encode());
               });
-              stream.endHandler(end -> sqlConnection.query(cnt).execute()
+              stream.endHandler(end -> db.connection().query(cnt).execute()
                   .onSuccess(cntRes -> resultFooter(ctx, cntRes, facets, null))
                   .onFailure(f -> {
                     log.error(f.getMessage(), f);
                     resultFooter(ctx, null, facets, f.getMessage());
                   })
-                  .eventually(() -> tx.commit().compose(y -> sqlConnection.close()).mapEmpty()));
+                  .eventually(() -> tx.commit().eventually(db::closeConnection)));
               stream.exceptionHandler(e -> {
                 log.error("stream error {}", e.getMessage(), e);
                 resultFooter(ctx, null, facets, e.getMessage());
-                tx.commit().compose(y -> sqlConnection.close());
+                tx.rollback().eventually(db::closeConnection);
               });
               return Future.succeededFuture();
             })
@@ -254,9 +253,9 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     }
     log.info("cnt={}", countQuery.toString());
     return db.getOrMakeConnection()
-        .compose(sqlConnection -> streamResult(ctx, sqlConnection, query, countQuery.toString(),
+        .compose(na -> streamResult(ctx, db, query, countQuery.toString(),
             property, facets, handler)
-            .onFailure(x -> sqlConnection.close()));
+            .onFailure(x -> db.closeConnection()));
   }
 
   /**
@@ -446,7 +445,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
                     }));
           }
           return future
-              .eventually(cdb.connection()::close)
+              .eventually(cdb::closeConnection)
               .onFailure(x -> log.error(x.getMessage(), x));
         })
         .compose(x -> {

@@ -43,9 +43,7 @@ public class AgreementLines {
     }
     final UUID agreementId = UUID.fromString(agreementIdStr);
     EusageDb euDb = EusageDb.instance(vertx, ctx);
-    return euDb.getOrMakeConnection().compose(con -> con.begin()
-        .compose(tx ->
-            agreementExists(ctx, agreementId)
+    return agreementExists(ctx, agreementId)
                 .compose(exists -> {
                   if (!exists) {
                     return Future.succeededFuture(null);
@@ -55,22 +53,22 @@ public class AgreementLines {
                   // example: /erm/entitlements?filters=owner%3D3b6623de-de39-4b43-abbc-998bed892025
                   String uri = "/erm/entitlements?filters=owner%3D" + agreementId;
                   return populateStatus(euDb, agreementId, true)
-                      .compose(x -> clearAgreement(euDb, agreementId))
-                      .compose(x -> ermFetch(ctx, uri))
-                      .compose(items -> {
-                        Future<Void> future = Future.succeededFuture();
-                        for (int i = 0; i < items.size(); i++) {
-                          JsonObject agreementLine = items.getJsonObject(i);
-                          future = future.compose(v ->
-                              populateAgreementLine(euDb, agreementLine, agreementId, ctx));
-                        }
-                        return future.compose(x -> tx.commit()).map(items.size());
-                      })
-                      .eventually(() -> populateStatus(euDb, agreementId, false));
-                })
-        )
-        .eventually(con::close)
-    );
+                      .compose(na -> euDb.getOrMakeConnection())
+                      .compose(connection -> connection.begin()
+                          .compose(tx -> clearAgreement(euDb, agreementId)
+                          .compose(na -> ermFetch(ctx, uri))
+                          .compose(items -> {
+                            Future<Void> future = Future.succeededFuture();
+                            for (int i = 0; i < items.size(); i++) {
+                              JsonObject agreementLine = items.getJsonObject(i);
+                              future = future.compose(v ->
+                                  populateAgreementLine(euDb, agreementLine, agreementId, ctx));
+                            }
+                            return future.compose(x -> tx.commit()).map(items.size());
+                          })))
+                          .eventually(euDb::closeConnection)
+                          .eventually(() -> populateStatus(euDb, agreementId, false));
+                });
   }
 
   /**
