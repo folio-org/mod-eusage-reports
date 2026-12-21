@@ -151,9 +151,7 @@ public final class UseOverTime {
         .put("totalItemRequestsByPeriod", new JsonArray(totalItemRequestsByPeriod))
         .put("uniqueItemRequestsByPeriod", new JsonArray(uniqueItemRequestsByPeriod))
         .put("items", items);
-    log.debug("useOverTime: JSON {}", () -> json.encodePrettily());
+    log.debug("useOverTime: JSON {}", json::encodePrettily);
     return json;
   }
-
-
 }
