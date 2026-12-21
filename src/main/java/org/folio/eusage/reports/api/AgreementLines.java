@@ -1,5 +1,7 @@
 package org.folio.eusage.reports.api;
 
+import static org.folio.eusage.reports.api.EusageReportsApi.LIMIT_ALL;
+
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonArray;
@@ -19,8 +21,6 @@ import java.util.UUID;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import static org.folio.eusage.reports.api.EusageReportsApi.LIMIT_ALL;
-
 public class AgreementLines {
 
   EusageReportsApi api;
@@ -30,6 +30,7 @@ public class AgreementLines {
   public AgreementLines(EusageReportsApi api) {
     this.api = api;
   }
+
   /**
    * Rebuild an agreement's reporting entries in a transaction and track the refresh status. Return
    * the source line count or {@code null} if the agreement does not exist.
@@ -220,7 +221,8 @@ public class AgreementLines {
 
     return ermPackageContentLookup(ctx, kbPackageId)
         .compose(list -> {
-          Future<Void> future = db.connection().preparedQuery("DELETE FROM " + db.packageEntriesTable()
+          Future<Void> future = db.connection().preparedQuery(
+              "DELETE FROM " + db.packageEntriesTable()
               + " WHERE kbPackageId = $1").execute(Tuple.of(kbPackageId)).mapEmpty();
           for (UUID kbTitleId : list) {
             future = future.compose(x -> createTitleFromAgreement(db, kbTitleId, ctx));
@@ -240,7 +242,8 @@ public class AgreementLines {
    * Resolve an entitlement to a title or package and import its order lines. Keep entitlements
    * without orders and reject mixed currencies within a line.
    */
-  Future<Void> populateAgreementLine(EusageDb euDb, JsonObject agreementLine, UUID agreementId, RoutingContext ctx) {
+  Future<Void> populateAgreementLine(EusageDb euDb, JsonObject agreementLine, UUID agreementId,
+      RoutingContext ctx) {
     try {
       final UUID agreementLineId = UUID.fromString(agreementLine.getString("id"));
       JsonObject resourceObject = agreementLine.getJsonObject("resource");
@@ -301,9 +304,9 @@ public class AgreementLines {
    * period used to calculate cost per use.
    */
   private Future<Void> insertAgreementLine(EusageDb db, UUID agreementId,
-                                           UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-                                           UUID kbPackageId, UUID poLineId, JsonObject poResult, Number invoicedCost,
-                                           String invoiceNumber, String fiscalYearRange, String subscriptionDateRange) {
+      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
+      UUID kbPackageId, UUID poLineId, JsonObject poResult, Number invoicedCost,
+      String invoiceNumber, String fiscalYearRange, String subscriptionDateRange) {
 
     UUID id = UUID.randomUUID();
     String orderType = poResult.getString("orderType");
@@ -331,8 +334,8 @@ public class AgreementLines {
    * reporting.
    */
   private Future<Void> insertAgreementLine(EusageDb db, UUID agreementId,
-                                           UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-                                           UUID kbPackageId) {
+      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
+      UUID kbPackageId) {
 
     UUID id = UUID.randomUUID();
     return db.connection().preparedQuery(
@@ -350,8 +353,8 @@ public class AgreementLines {
    * single entry when no period was available.
    */
   private Future<Void> populateParsedPoLine(EusageDb db, UUID agreementId,
-                                            UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-                                            UUID kbPackageId, UUID poLineId, JsonObject poResult) {
+      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
+      UUID kbPackageId, UUID poLineId, JsonObject poResult) {
 
     JsonArray fiscalYears = poResult.getJsonArray("fiscalYear");
     JsonArray subscriptionPeriods = poResult.getJsonArray("subscriptionPeriods");

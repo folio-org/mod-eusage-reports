@@ -67,7 +67,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     return OpenAPIContract.from(vertx, "openapi/eusage-reports-1.0.yaml")
         .map(contract -> {
           RouterBuilder routerBuilder = RouterBuilder.create(vertx, contract);
-          UsageReports reports = new UsageReports();
+          final UsageReports reports = new UsageReports();
           addNoValidate(routerBuilder, "getReportTitles", ctx -> getReportTitles(vertx, ctx));
           add(routerBuilder, "postReportTitles", ctx -> postReportTitles(vertx, ctx));
           add(routerBuilder, "getReportPackages", ctx -> getReportPackages(vertx, ctx));
@@ -215,7 +215,8 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * nor duplicate elimination.
    */
   static Future<Void> streamResult(RoutingContext ctx, EusageDb db,
-                                   String from, String orderByClause, String property, Function<Row, JsonObject> handler) {
+      String from, String orderByClause, String property,
+      Function<Row, JsonObject> handler) {
 
     return streamResult(ctx, db, null, null, List.of(from), Collections.EMPTY_LIST,
         orderByClause, property, handler);

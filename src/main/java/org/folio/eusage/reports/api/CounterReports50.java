@@ -1,5 +1,7 @@
 package org.folio.eusage.reports.api;
 
+import static org.folio.eusage.reports.api.EusageReportsApi.stringOrNull;
+
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
@@ -26,8 +28,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.okapi.common.XOkapiHeaders;
 
-import static org.folio.eusage.reports.api.EusageReportsApi.stringOrNull;
-
 public class CounterReports50 {
 
   EusageReportsApi api;
@@ -37,6 +37,7 @@ public class CounterReports50 {
   public CounterReports50(EusageReportsApi api) {
     this.api = api;
   }
+
   /**
    * Import COUNTER titles and usage for one report, one provider or all providers.
    * @see <a
@@ -315,10 +316,10 @@ public class CounterReports50 {
    * provider for later aggregation.
    */
   static Future<Void> insertTdEntry(EusageDb db, SqlConnection con, UUID titleEntryId,
-                                    UUID counterReportId, String counterReportTitle,
-                                    UUID providerId, LocalDate publicationDate,
-                                    String usageDateRange,
-                                    int uniqueAccessCount, int totalAccessCount, boolean openAccess) {
+      UUID counterReportId, String counterReportTitle,
+      UUID providerId, LocalDate publicationDate,
+      String usageDateRange,
+      int uniqueAccessCount, int totalAccessCount, boolean openAccess) {
     return con.preparedQuery("INSERT INTO " + db.titleDataTable()
             + "(id, titleEntryId,"
             + " counterReportId, counterReportTitle, providerId,"
@@ -338,8 +339,8 @@ public class CounterReports50 {
    * of preference.
    */
   Future<UUID> upsertTitleEntryCounterReport(EusageDb db, SqlConnection con,
-                                             RoutingContext ctx, CounterReportContext context, String counterReportTitle,
-                                             String printIssn, String onlineIssn, String isbn, String doi) {
+      RoutingContext ctx, CounterReportContext context, String counterReportTitle,
+      String printIssn, String onlineIssn, String isbn, String doi) {
 
     return con.preparedQuery("SELECT * FROM " + db.titleEntriesTable()
             + " WHERE counterReportTitle = $1")
@@ -409,13 +410,14 @@ public class CounterReports50 {
           });
         });
   }
+
   /**
    * Attach COUNTER metadata to a local title already identified by its knowledge base ID. Return
    * its local ID or {@code null} if no entry can be reused.
    */
   Future<UUID> updateTitleEntryByKbTitle(EusageDb db, SqlConnection con, UUID kbTitleId,
-                                         String counterReportTitle, String printIssn, String onlineIssn, String isbn, String doi,
-                                         String publicationType) {
+      String counterReportTitle, String printIssn, String onlineIssn, String isbn, String doi,
+      String publicationType) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture(null);

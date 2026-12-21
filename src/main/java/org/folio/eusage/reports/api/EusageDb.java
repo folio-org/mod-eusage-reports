@@ -28,15 +28,16 @@ public class EusageDb {
     return new EusageDb(vertx, tenant);
   }
 
+  /**
+   * Open a database connection for the given tenant.
+   */
   public static Future<EusageDb> instanceConnect(Vertx vertx, String tenant) {
     EusageDb instance = new EusageDb(vertx, tenant);
     instance.pool = TenantPgPool.pool(vertx, tenant);
-    return instance.pool.getConnection().compose(connection ->
-        {
-          instance.sqlConnection = connection;
-          return Future.succeededFuture(instance);
-        }
-    );
+    return instance.pool.getConnection().compose(connection -> {
+      instance.sqlConnection = connection;
+      return Future.succeededFuture(instance);
+    });
   }
 
   public static Future<EusageDb> instanceConnect(Vertx vertx, RoutingContext context) {
@@ -67,6 +68,9 @@ public class EusageDb {
     return pool.getSchema() + ".status";
   }
 
+  /**
+   * Return the cached connection or acquire one from the tenant pool.
+   */
   public Future<SqlConnection> getOrMakeConnection() {
     if (sqlConnection == null) {
       return pool.getConnection().compose(con -> {
@@ -78,11 +82,17 @@ public class EusageDb {
     }
   }
 
+  /**
+   * Return the cached connection.
+   *
+   * @throws IllegalStateException if no connection has been acquired
+   */
   public SqlConnection connection() {
     if (sqlConnection == null) {
       throw new IllegalStateException(
           "Attempt to use uninstantiated SQL connection. "
-              + "Construct with getConnected() or invoke getOrMakeConnection() after construction before use.");
+              + "Construct with getConnected() or invoke getOrMakeConnection() after construction "
+              + "before use.");
     }
     return sqlConnection;
   }
@@ -96,13 +106,16 @@ public class EusageDb {
   }
 
   public Future<RowSet<Row>> execute(String s, Tuple tuple) {
-    return pool.execute(s, tuple); 
+    return pool.execute(s, tuple);
   }
-  
-  public Future<Void> execute (List<String> s) {
+
+  public Future<Void> execute(List<String> s) {
     return pool.execute(s);
   }
 
+  /**
+   * Create the tenant reporting tables and indexes and rebuild the subscription costs view.
+   */
   public Future<Void> initialise() {
     return pool.execute(List.of(
         "SET search_path TO " + pool.getSchema(),

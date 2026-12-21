@@ -55,8 +55,8 @@ public class UsageReports {
    * Render usage over time as JSON or CSV, omitting title details for a summary request.
    */
   Future<String> getUseOverTime(EusageDb db, Format format, boolean includeOA,
-                                String agreementId, String accessCountPeriod, String start, String end, boolean csv,
-                                boolean full) {
+      String agreementId, String accessCountPeriod, String start, String end, boolean csv,
+      boolean full) {
 
     return getUseOverTime(db, format, includeOA, agreementId,
         accessCountPeriod, start, end)
@@ -76,7 +76,7 @@ public class UsageReports {
    * aggregating the rows.
    */
   Future<JsonObject> getUseOverTime(EusageDb db, Format format, boolean includeOA,
-                                    String agreementId, String accessCountPeriod, String start, String end) {
+      String agreementId, String accessCountPeriod, String start, String end) {
 
     Periods periods = new Periods(start, end, accessCountPeriod);
     long t1 = System.nanoTime();
@@ -98,8 +98,8 @@ public class UsageReports {
    * Render requests by date of use as JSON or CSV, optionally omitting the title breakdown.
    */
   Future<String> getReqsByDateOfUse(EusageDb db, Format format, boolean includeOA,
-                                    String agreementId, String accessCountPeriod,
-                                    String start, String end, String yopInterval, boolean csv, boolean full) {
+      String agreementId, String accessCountPeriod,
+      String start, String end, String yopInterval, boolean csv, boolean full) {
 
     return getReqsByDateOfUse(db, format, includeOA, agreementId,
         accessCountPeriod, start, end, yopInterval)
@@ -145,7 +145,7 @@ public class UsageReports {
    * accessed material of different ages.
    */
   Future<JsonObject> getReqsByDateOfUse(EusageDb db, Format format, boolean includeOA,
-                                        String agreementId, String accessCountPeriod, String start, String end, String yopInterval) {
+      String agreementId, String accessCountPeriod, String start, String end, String yopInterval) {
 
     Periods usePeriods = new Periods(start, end, accessCountPeriod);
     int pubPeriodsInMonths = yopInterval == null || "auto".equals(yopInterval)
@@ -186,8 +186,8 @@ public class UsageReports {
    * Render requests by publication year as JSON or CSV, optionally omitting the title breakdown.
    */
   Future<String> getReqsByPubYear(EusageDb db, Format format, boolean includeOA,
-                                  String agreementId, String accessCountPeriod, String start, String end,
-                                  String periodOfUse, boolean csv, boolean full) {
+      String agreementId, String accessCountPeriod, String start, String end,
+      String periodOfUse, boolean csv, boolean full) {
 
     return getReqsByPubYear(db, format, includeOA, agreementId,
         accessCountPeriod, start, end, periodOfUse)
@@ -207,7 +207,7 @@ public class UsageReports {
    * content readers accessed.
    */
   Future<JsonObject> getReqsByPubYear(EusageDb db, Format format, boolean includeOA,
-                                      String agreementId, String accessCountPeriod, String start, String end, String periodOfUse) {
+      String agreementId, String accessCountPeriod, String start, String end, String periodOfUse) {
 
     Periods usePeriods = new Periods(start, end, periodOfUse);
     int pubPeriodsInMonths = accessCountPeriod == null || "auto".equals(accessCountPeriod)
@@ -306,7 +306,7 @@ public class UsageReports {
    * selected reporting periods.
    */
   Future<JsonObject> costPerUse(EusageDb db, Format format, boolean includeOA,
-                                String agreementId, String accessCountPeriod, String start, String end) {
+      String agreementId, String accessCountPeriod, String start, String end) {
 
     Periods periods = new Periods(start, end, accessCountPeriod);
     long t1 = System.nanoTime();
@@ -328,8 +328,8 @@ public class UsageReports {
    * requested.
    */
   Future<String> getCostPerUse(EusageDb db, Format format, boolean includeOA,
-                               String agreementId, String accessCountPeriod, String start, String end,
-                               boolean csv, boolean full) {
+      String agreementId, String accessCountPeriod, String start, String end,
+      boolean csv, boolean full) {
 
     return costPerUse(db, format, includeOA, agreementId, accessCountPeriod, start, end)
         .map(json -> {
