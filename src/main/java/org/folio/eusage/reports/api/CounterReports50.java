@@ -83,7 +83,7 @@ public class CounterReports50 {
     List<Future<Void>> futures = new ArrayList<>();
     AtomicInteger pathSize = new AtomicInteger(id != null ? 1 : 0);
     AtomicInteger totalRecords = new AtomicInteger(0);
-    return context.db.getOrMakeConnection().compose(con -> {
+    return context.db.pool().getConnection().compose(con -> {
       populateCounterReportHandle(context, parser, futures, pathSize, totalRecords, con);
       parser.exceptionHandler(x -> {
         log.error("GET {} returned bad JSON: {}", uri, x.getMessage(), x);
