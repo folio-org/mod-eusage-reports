@@ -11,9 +11,13 @@ import java.util.List;
 import org.folio.tlib.postgres.TenantPgPool;
 import org.folio.tlib.util.TenantUtil;
 
+/**
+ * Initializes a tenant's reporting tables and views and manages PostgreSQL
+ * connections and query execution for that tenant.
+ */
 public class EusageDb {
 
-  private TenantPgPool pool;
+  private final TenantPgPool pool;
   private SqlConnection sqlConnection;
 
   private EusageDb(Vertx vertx, String tenant) {
@@ -71,7 +75,7 @@ public class EusageDb {
     if (sqlConnection == null) {
       return pool.getConnection().compose(con -> {
         sqlConnection = con;
-        con.closeHandler(e -> {
+        con.closeHandler(na -> {
           if (con == sqlConnection) {
             sqlConnection = null;
           }

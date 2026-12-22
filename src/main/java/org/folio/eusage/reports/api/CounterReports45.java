@@ -28,6 +28,10 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.okapi.common.XOkapiHeaders;
 
+/**
+ * Imports title usage from COUNTER 4/5 reports and matches titles to knowledge base
+ * records using their identifiers.
+ */
 public class CounterReports45 {
 
   EusageReportsApi api;
