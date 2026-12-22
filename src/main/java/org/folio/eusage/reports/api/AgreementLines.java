@@ -21,6 +21,10 @@ import java.util.UUID;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+/**
+ * Imports agreement lines into the reporting database, linking titles and packages
+ * to purchase orders, invoices, and fiscal years.
+ */
 public class AgreementLines {
 
   EusageReportsApi api;

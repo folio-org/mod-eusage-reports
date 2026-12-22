@@ -8,6 +8,10 @@ import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
 import io.vertx.sqlclient.Tuple;
 
+/**
+ * Generates JSON or CSV reports for an agreement, covering usage over time,
+ * requests by date of use or publication year, and cost per use.
+ */
 public class UsageReports {
 
   /**
