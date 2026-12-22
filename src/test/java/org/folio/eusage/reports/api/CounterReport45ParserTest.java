@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import org.junit.Assert;
 import org.junit.Test;
 
-public class CounterReports45Test {
+public class CounterReport45ParserTest {
 
   @Test
   public void parseRelease5() {
@@ -24,7 +24,7 @@ public class CounterReports45Test {
         """);
     Assert.assertEquals(new CounterUsage("5", "Journal", "1234-5678", "2345-6789",
         null, null, LocalDate.of(2021, 1, 1), "[2023-02-05,2023-02-18]", "OA_Gold",
-        "Regular", "Journal", 12, 7), CounterReports45.parseUsage("5", item));
+        "Regular", "Journal", 12, 7), CounterReport45Parser.parseUsage("5", item));
   }
 
   @Test
@@ -41,11 +41,11 @@ public class CounterReports45Test {
         """);
     Assert.assertEquals(new CounterUsage("4", "Book", null, null, "9780123456789", null,
         null, "[2018-01-01,2018-01-31]", null, null, null, 4, 0),
-        CounterReports45.parseUsage("4", item));
+        CounterReport45Parser.parseUsage("4", item));
   }
 
   @Test
   public void skipUntitledItem() {
-    Assert.assertNull(CounterReports45.parseUsage(null, new JsonObject()));
+    Assert.assertNull(CounterReport45Parser.parseUsage(null, new JsonObject()));
   }
 }
