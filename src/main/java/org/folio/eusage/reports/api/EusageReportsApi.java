@@ -506,25 +506,32 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
       from = from + " WHERE " + cqlWhere;
     }
     return streamResult(ctx, db, from, pgCqlQuery.getOrderByClause(), "data",
-        row -> {
-          JsonObject obj = new JsonObject()
-              .put("id", row.getUUID("id"))
-              .put("titleEntryId", row.getUUID("titleentryid"))
-              .put("counterReportId", row.getUUID("counterreportid"))
-              .put("counterReportTitle", row.getString("counterreporttitle"))
-              .put("providerId", row.getUUID("providerid"))
-              .put("usageDateRange", row.getString("usagedaterange"))
-              .put("uniqueAccessCount", row.getInteger("uniqueaccesscount"))
-              .put("totalAccessCount", row.getInteger("totalaccesscount"))
-              .put("openAccess", row.getBoolean("openaccess"));
-          LocalDate publicationDate = row.getLocalDate("publicationdate");
-          if (publicationDate != null) {
-            obj.put("publicationDate",
-                publicationDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
-          }
-          return obj;
-        }
-    );
+        EusageReportsApi::titleDataEntry);
+  }
+
+  static JsonObject titleDataEntry(Row row) {
+    JsonObject obj = new JsonObject()
+        .put("id", row.getUUID("id"))
+        .put("titleEntryId", row.getUUID("titleentryid"))
+        .put("counterReportId", row.getUUID("counterreportid"))
+        .put("counterReportTitle", row.getString("counterreporttitle"))
+        .put("providerId", row.getUUID("providerid"))
+        .put("usageDateRange", row.getString("usagedaterange"))
+        .put("uniqueAccessCount", row.getInteger("uniqueaccesscount"))
+        .put("totalAccessCount", row.getInteger("totalaccesscount"))
+        .put("openAccess", row.getBoolean("openaccess"));
+    LocalDate publicationDate = row.getLocalDate("publicationdate");
+    if (publicationDate != null) {
+      obj.put("publicationDate",
+          publicationDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
+    }
+    for (String field : List.of("counterRelease", "accessType", "accessMethod", "dataType")) {
+      String value = row.getString(field.toLowerCase(java.util.Locale.ROOT));
+      if (value != null) {
+        obj.put(field, value);
+      }
+    }
+    return obj;
   }
 
   /**

@@ -172,6 +172,11 @@ public class EusageDb {
             + "totalAccessCount integer, "
             + "openAccess boolean NOT NULL"
             + ")",
+        "ALTER TABLE " + titleDataTable()
+            + " ADD COLUMN IF NOT EXISTS counterRelease text,"
+            + " ADD COLUMN IF NOT EXISTS accessType text,"
+            + " ADD COLUMN IF NOT EXISTS accessMethod text,"
+            + " ADD COLUMN IF NOT EXISTS dataType text",
         "CREATE INDEX IF NOT EXISTS title_data_entries_titleEntryId ON "
             + titleDataTable() + " USING btree(titleEntryId)",
         "CREATE INDEX IF NOT EXISTS title_data_entries_counterReportId ON "

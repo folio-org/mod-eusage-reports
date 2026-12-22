@@ -115,7 +115,10 @@ paths:
       - $ref: "#/components/parameters/limit"
       - $ref: "#/components/parameters/query"
     get:
-      description: Get counter report title data.
+      description: |
+        Get COUNTER usage observations by title. Each observation includes only
+        the optional COUNTER metadata fields that have a stored value.
+        The current importer leaves these fields unset.
       operationId: getTitleData
       responses:
         "200":
@@ -706,6 +709,26 @@ components:
         publicationDate:
           type: string
           description: "Publication date in ISO format YYYY-MM-DD. example 1988-05-17"
+        counterRelease:
+          type: string
+          description: COUNTER release of the source report
+          example: "5.1"
+        accessType:
+          type: string
+          description: Access classification reported for this usage
+          example: Controlled
+        accessMethod:
+          type: string
+          description: Access method reported for this usage
+          example: Regular
+        dataType:
+          type: string
+          description: COUNTER classification of the resource used
+          example: Journal
+        usageDateRange:
+          type: string
+          description: Usage period as a PostgreSQL date range
+          example: "[2021-01-01,2021-02-01)"
         usageYearMonth:
           type: string
           description: "Usage data range (Postgresql daterange). example: [2021-01-01,2021-02-01)"
