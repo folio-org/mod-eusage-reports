@@ -539,7 +539,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * caller.
    */
   Future<Void> postFromCounter(Vertx vertx, RoutingContext ctx) {
-    return new CounterReports50(this).populateCounterReportTitles(vertx, ctx)
+    return new CounterReports45(this).populateCounterReportTitles(vertx, ctx)
         .onFailure(x -> log.error(x.getMessage(), x))
         .compose(x -> {
           if (Boolean.TRUE.equals(x)) {

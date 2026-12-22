@@ -1,0 +1,51 @@
+package org.folio.eusage.reports.api;
+
+import io.vertx.core.json.JsonObject;
+import java.time.LocalDate;
+import org.junit.Assert;
+import org.junit.Test;
+
+public class CounterReports45Test {
+
+  @Test
+  public void parseRelease5() {
+    JsonObject item = new JsonObject("""
+        {
+          "Title": "Journal", "YOP": "2021", "Access_Type": "OA_Gold",
+          "Access_Method": "Regular", "Data_Type": "Journal",
+          "Item_ID": [{"Type":"Print_ISSN","Value":"1234-5678"},
+                      {"Type":"Online_ISSN","Value":"2345-6789"}],
+          "Performance": [{
+            "Period": {"Begin_Date":"2023-02-05","End_Date":"2023-02-18"},
+            "Instance": [{"Metric_Type":"Total_Item_Requests","Count":12},
+                         {"Metric_Type":"Unique_Item_Requests","Count":7}]
+          }]
+        }
+        """);
+    Assert.assertEquals(new CounterUsage("5", "Journal", "1234-5678", "2345-6789",
+        null, null, LocalDate.of(2021, 1, 1), "[2023-02-05,2023-02-18]", "OA_Gold",
+        "Regular", "Journal", 12, 7), CounterReports45.parseUsage("5", item));
+  }
+
+  @Test
+  public void parseRelease4() {
+    JsonObject item = new JsonObject("""
+        {
+          "itemName": "Book",
+          "itemIdentifier": [{"type":"ISBN","value":"9780123456789"}],
+          "itemPerformance": [{
+            "period": {"begin":"2018-01-01","end":"2018-01-31"},
+            "instance": [{"Metric_Type":"Total_Item_Requests","count":4}]
+          }]
+        }
+        """);
+    Assert.assertEquals(new CounterUsage("4", "Book", null, null, "9780123456789", null,
+        null, "[2018-01-01,2018-01-31]", null, null, null, 4, 0),
+        CounterReports45.parseUsage("4", item));
+  }
+
+  @Test
+  public void skipUntitledItem() {
+    Assert.assertNull(CounterReports45.parseUsage(null, new JsonObject()));
+  }
+}

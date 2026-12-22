@@ -28,13 +28,13 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.okapi.common.XOkapiHeaders;
 
-public class CounterReports50 {
+public class CounterReports45 {
 
   EusageReportsApi api;
-  private static final Logger log = LogManager.getLogger(CounterReports50.class);
+  private static final Logger log = LogManager.getLogger(CounterReports45.class);
 
 
-  public CounterReports50(EusageReportsApi api) {
+  public CounterReports45(EusageReportsApi api) {
     this.api = api;
   }
 
@@ -154,7 +154,7 @@ public class CounterReports50 {
                 clearTdEntry(context.db, con, UUID.fromString(reportObj.getString("id")))
             );
           }
-          if ("providerId".equals(f)) {
+          if ("providerId".equals(f) || "release".equals(f)) {
             reportObj.put(f, event.stringValue());
           }
         }
@@ -175,20 +175,25 @@ public class CounterReports50 {
 
     final UUID counterReportId = UUID.fromString(jsonObject.getString("id"));
     final UUID providerId = UUID.fromString(jsonObject.getString("providerId"));
-    final JsonObject reportItem = jsonObject.getJsonObject("reportItem");
-    final String counterReportTitle = reportItem.getString(altKey(reportItem,
-        "itemName", "Title"));
-    if (counterReportTitle == null) {
+    CounterUsage usage = parseUsage(jsonObject.getString("release"),
+        jsonObject.getJsonObject("reportItem"));
+    if (usage == null) {
       return Future.succeededFuture();
     }
+    log.debug("handleReport title={} match={}", usage.title(), usage.onlineIssn());
+    return upsertTitleEntryCounterReport(db, con, ctx, context, usage)
+        .compose(titleEntryId -> insertTdEntry(db, con, titleEntryId, counterReportId,
+            providerId, usage));
+  }
+
+  /** Parse a COUNTER 4 or 5 item, returning null for items without a title. */
+  static CounterUsage parseUsage(String release, JsonObject reportItem) {
+    String title = reportItem.getString(altKey(reportItem, "itemName", "Title"));
+    if (title == null) {
+      return null;
+    }
     final String yopString = reportItem.getString("YOP");
-    final String accessType = reportItem.getString("Access_Type");
-    final String usageDateRange = getUsageDate(reportItem);
-    final JsonObject identifiers = getIssnIdentifiers(reportItem);
-    final String onlineIssn = identifiers.getString("onlineISSN");
-    final String printIssn = identifiers.getString("printISSN");
-    final String isbn = identifiers.getString("ISBN");
-    final String doi = identifiers.getString("DOI");
+    JsonObject identifiers = getIssnIdentifiers(reportItem);
     String publicationDate = identifiers.getString("Publication_Date");
 
     // YOP "0001": unknown, "9999": not yet known.. Also "1" seen ..
@@ -198,15 +203,13 @@ public class CounterReports50 {
             : yop != 1 && yop != 9999 ? LocalDate.of(yop, 1, 1)
             : null;
 
-    log.debug("handleReport title={} match={}", counterReportTitle, onlineIssn);
-    final int totalAccessCount = getTotalCount(reportItem, "Total_Item_Requests");
-    final int uniqueAccessCount = getTotalCount(reportItem, "Unique_Item_Requests");
-    final boolean openAccess = "OA_Gold".equals(accessType);
-    return upsertTitleEntryCounterReport(db, con, ctx, context,
-        counterReportTitle, printIssn, onlineIssn, isbn, doi)
-        .compose(titleEntryId -> insertTdEntry(db, con, titleEntryId, counterReportId,
-            counterReportTitle, providerId, pubdate, usageDateRange,
-            uniqueAccessCount, totalAccessCount, openAccess));
+    return new CounterUsage(release, title, identifiers.getString("printISSN"),
+        identifiers.getString("onlineISSN"), identifiers.getString("ISBN"),
+        identifiers.getString("DOI"),
+        pubdate, getUsageDate(reportItem), reportItem.getString("Access_Type"),
+        reportItem.getString("Access_Method"), reportItem.getString("Data_Type"),
+        getTotalCount(reportItem, "Total_Item_Requests"),
+        getTotalCount(reportItem, "Unique_Item_Requests"));
   }
 
   /**
@@ -316,10 +319,7 @@ public class CounterReports50 {
    * provider for later aggregation.
    */
   static Future<Void> insertTdEntry(EusageDb db, SqlConnection con, UUID titleEntryId,
-      UUID counterReportId, String counterReportTitle,
-      UUID providerId, LocalDate publicationDate,
-      String usageDateRange,
-      int uniqueAccessCount, int totalAccessCount, boolean openAccess) {
+      UUID counterReportId, UUID providerId, CounterUsage usage) {
     return con.preparedQuery("INSERT INTO " + db.titleDataTable()
             + "(id, titleEntryId,"
             + " counterReportId, counterReportTitle, providerId,"
@@ -327,9 +327,10 @@ public class CounterReports50 {
             + " uniqueAccessCount, totalAccessCount, openAccess)"
             + " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
         .execute(Tuple.of(UUID.randomUUID(), titleEntryId,
-            counterReportId, counterReportTitle, providerId,
-            publicationDate, usageDateRange,
-            uniqueAccessCount, totalAccessCount, openAccess))
+            counterReportId, usage.title(), providerId,
+            usage.publicationDate(), usage.usageDateRange(),
+            usage.uniqueItemRequests(), usage.totalItemRequests(),
+            "OA_Gold".equals(usage.accessType())))
         .mapEmpty();
   }
 
@@ -339,23 +340,22 @@ public class CounterReports50 {
    * of preference.
    */
   Future<UUID> upsertTitleEntryCounterReport(EusageDb db, SqlConnection con,
-      RoutingContext ctx, CounterReportContext context, String counterReportTitle,
-      String printIssn, String onlineIssn, String isbn, String doi) {
+      RoutingContext ctx, CounterReportContext context, CounterUsage usage) {
 
     return con.preparedQuery("SELECT * FROM " + db.titleEntriesTable()
             + " WHERE counterReportTitle = $1")
-        .execute(Tuple.of(counterReportTitle))
+        .execute(Tuple.of(usage.title()))
         .compose(res1 -> {
           String identifier = null;
           String type = null;
-          if (onlineIssn != null) {
-            identifier = onlineIssn;
+          if (usage.onlineIssn() != null) {
+            identifier = usage.onlineIssn();
             type = "issn";
-          } else if (printIssn != null) {
-            identifier = printIssn;
+          } else if (usage.printIssn() != null) {
+            identifier = usage.printIssn();
             type = "issn";
-          } else if (isbn != null) {
-            identifier = isbn;
+          } else if (usage.isbn() != null) {
+            identifier = usage.isbn();
             type = "isbn";
           }
           if (res1.iterator().hasNext()) {
@@ -386,8 +386,7 @@ public class CounterReports50 {
             String kbTitleName = erm != null ? erm.getString(1) : null;
             String publicationType = erm != null ? erm.getString(2) : null;
 
-            return updateTitleEntryByKbTitle(db, con, kbTitleId,
-                counterReportTitle, printIssn, onlineIssn, isbn, doi, publicationType)
+            return updateTitleEntryByKbTitle(db, con, kbTitleId, usage, publicationType)
                 .compose(id -> {
                   if (id != null) {
                     return Future.succeededFuture(id);
@@ -398,13 +397,14 @@ public class CounterReports50 {
                           + " kbManualMatch, printISSN, onlineISSN, ISBN, DOI, publicationType)"
                           + " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
                           + " ON CONFLICT (counterReportTitle) DO NOTHING")
-                      .execute(Tuple.of(UUID.randomUUID(), counterReportTitle,
+                      .execute(Tuple.of(UUID.randomUUID(), usage.title(),
                           kbTitleName, kbTitleId,
-                          false, printIssn, onlineIssn, isbn, doi, publicationType))
+                          false, usage.printIssn(), usage.onlineIssn(),
+                          usage.isbn(), usage.doi(), publicationType))
                       .compose(x ->
                           con.preparedQuery("SELECT id FROM " + db.titleEntriesTable()
                                   + " WHERE counterReportTitle = $1")
-                              .execute(Tuple.of(counterReportTitle))
+                              .execute(Tuple.of(usage.title()))
                               .map(res2 -> res2.iterator().next().getUUID("id")));
                 });
           });
@@ -416,8 +416,7 @@ public class CounterReports50 {
    * its local ID or {@code null} if no entry can be reused.
    */
   Future<UUID> updateTitleEntryByKbTitle(EusageDb db, SqlConnection con, UUID kbTitleId,
-      String counterReportTitle, String printIssn, String onlineIssn, String isbn, String doi,
-      String publicationType) {
+      CounterUsage usage, String publicationType) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture(null);
@@ -439,8 +438,8 @@ public class CounterReports50 {
                   + " DOI = $6,"
                   + " publicationType = $7"
                   + " WHERE id = $1")
-              .execute(Tuple.of(id, counterReportTitle, printIssn, onlineIssn, isbn, doi,
-                  publicationType))
+              .execute(Tuple.of(id, usage.title(), usage.printIssn(), usage.onlineIssn(),
+                  usage.isbn(), usage.doi(), publicationType))
               .map(id);
         });
   }
