@@ -8,6 +8,7 @@ import java.time.LocalDate;
 final class CounterReport45Parser {
 
   private CounterReport45Parser() {
+    throw new UnsupportedOperationException("Cannot instantiate utility class");
   }
 
   /** Parse a COUNTER 4 or 5 item, returning null for items without a title. */

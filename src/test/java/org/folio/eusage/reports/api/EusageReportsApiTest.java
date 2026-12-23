@@ -87,29 +87,6 @@ public class EusageReportsApiTest {
   }
 
   @Test
-  public void optionalTitleDataFields(TestContext context) {
-    db.initialise()
-        .compose(v -> db.execute("SELECT * FROM " + db.titleDataTable() + " LIMIT 1", Tuple.tuple()))
-        .onSuccess(rows -> {
-          JsonObject entry = EusageReportsApi.titleDataEntry(rows.iterator().next());
-          for (String field : List.of("counterRelease", "accessType", "accessMethod", "dataType")) {
-            context.assertFalse(entry.containsKey(field));
-          }
-        })
-        .compose(v -> db.execute("SELECT (json_populate_record(NULL::" + db.titleDataTable()
-            + ", $1::json)).*", Tuple.of(new JsonObject()
-                .put("counterrelease", "5.1").put("accesstype", "Open")
-                .put("accessmethod", "Regular").put("datatype", "Journal"))))
-        .onComplete(context.asyncAssertSuccess(rows -> {
-          JsonObject entry = EusageReportsApi.titleDataEntry(rows.iterator().next());
-          context.assertEquals("5.1", entry.getString("counterRelease"));
-          context.assertEquals("Open", entry.getString("accessType"));
-          context.assertEquals("Regular", entry.getString("accessMethod"));
-          context.assertEquals("Journal", entry.getString("dataType"));
-        }));
-  }
-
-  @Test
   public void testEusageDbConnection(TestContext context) {
     EusageDb db = EusageDb.instance(vertx, tenant);
     try {

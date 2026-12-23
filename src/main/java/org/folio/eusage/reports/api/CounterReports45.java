@@ -62,8 +62,7 @@ public class CounterReports45 {
       return Future.failedFuture("Missing " + XOkapiHeaders.URL);
     }
     return populateCounterReportTitles(
-        new CounterReportContext(ctx, EusageDb.instance(vertx, ctx)),
-        id, providerId,0);
+        new CounterReportContext(ctx, EusageDb.instance(vertx, ctx)), id, providerId,0);
   }
 
   /**
@@ -128,7 +127,7 @@ public class CounterReports45 {
       List<Future<Void>> futures, AtomicInteger pathSize,
       AtomicInteger totalRecords, SqlConnection con) {
     AtomicBoolean objectMode = new AtomicBoolean(false);
-    JsonObject reportObj = new JsonObject();
+    JsonObject counterReportItem = new JsonObject();
     parser.handler(event -> {
       log.debug("event type={}", () -> event.type().name());
       JsonEventType type = event.type();
@@ -141,9 +140,9 @@ public class CounterReports45 {
         pathSize.incrementAndGet();
       }
       if (objectMode.get() && event.isObject()) {
-        reportObj.put("reportItem", event.objectValue());
-        log.debug("Object value {}", reportObj::encodePrettily);
-        futures.add(handleReport(context.db, con, context.ctx, reportObj, context));
+        counterReportItem.put("reportItem", event.objectValue());
+        log.info("counter item {}", counterReportItem::encodePrettily);
+        futures.add(handleReport(context.db, con, context.ctx, counterReportItem, context));
       } else {
         String f = event.fieldName();
         log.debug("Field = {} pathSize={}", f, pathSize.get());
@@ -152,13 +151,13 @@ public class CounterReports45 {
         }
         if (pathSize.get() == 2) { // if inside each top-level of each report
           if ("id".equals(f)) {
-            reportObj.put("id", event.stringValue());
+            counterReportItem.put("id", event.stringValue());
             futures.add(
-                clearTdEntry(context.db, con, UUID.fromString(reportObj.getString("id")))
+                clearTdEntry(context.db, con, UUID.fromString(counterReportItem.getString("id")))
             );
           }
           if ("providerId".equals(f) || "release".equals(f)) {
-            reportObj.put(f, event.stringValue());
+            counterReportItem.put(f, event.stringValue());
           }
         }
         if ("reportItems".equals(f) || "Report_Items".equals(f)) {
@@ -170,20 +169,21 @@ public class CounterReports45 {
   }
 
   /**
-   * Process one COUNTER item with a title. Resolve its local title entry and store total and
-   * unique requests with the usage period, publication date and open access flag.
+   * Process a single COUNTER report item form the reportItems (R4) or Report_Items (R5) array.
+   * Resolve its local title entry and store the associated usage observation.
    */
   Future<Void> handleReport(EusageDb db, SqlConnection con, RoutingContext ctx,
-                            JsonObject jsonObject, CounterReportContext context) {
+                            JsonObject counterReportItem, CounterReportContext context) {
 
-    final UUID counterReportId = UUID.fromString(jsonObject.getString("id"));
-    final UUID providerId = UUID.fromString(jsonObject.getString("providerId"));
-    CounterUsage usage = CounterReport45Parser.parseUsage(jsonObject.getString("release"),
-        jsonObject.getJsonObject("reportItem"));
+    final UUID counterReportId = UUID.fromString(counterReportItem.getString("id"));
+    final UUID providerId = UUID.fromString(counterReportItem.getString("providerId"));
+    CounterUsage usage = CounterReport45Parser.parseUsage(counterReportItem.getString("release"),
+        counterReportItem.getJsonObject("reportItem"));
     if (usage == null) {
       return Future.succeededFuture();
     }
-    log.debug("handleReport title={} match={}", usage.title(), usage.onlineIssn());
+    log.info("handleReport release={} title={} match={}",
+        usage.release(), usage.title(), usage.onlineIssn());
     return upsertTitleEntryCounterReport(db, con, ctx, context, usage)
         .compose(titleEntryId -> insertTdEntry(db, con, titleEntryId, counterReportId,
             providerId, usage));
