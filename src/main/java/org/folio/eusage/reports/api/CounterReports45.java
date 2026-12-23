@@ -15,9 +15,9 @@ import io.vertx.ext.web.openapi.router.RouterBuilder;
 import io.vertx.openapi.validation.RequestParameter;
 import io.vertx.openapi.validation.ValidatedRequest;
 import io.vertx.sqlclient.Row;
-import io.vertx.sqlclient.SqlConnection;
 import io.vertx.sqlclient.Tuple;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,12 +33,16 @@ import org.folio.okapi.common.XOkapiHeaders;
  */
 public class CounterReports45 {
 
-  EusageReportsApi api;
+  private final EusageReportsApi api;
+  private final ErmTitles ermTitles;
+  private RoutingContext routingContext;
+  private EusageDb db;
+
   private static final Logger log = LogManager.getLogger(CounterReports45.class);
 
-
   public CounterReports45(EusageReportsApi api) {
-    this.api = api;
+    this.api = api; // for calling request method in EusageReportsApi
+    ermTitles = new ErmTitles();
   }
 
   /**
@@ -61,8 +65,9 @@ public class CounterReports45 {
     if (okapiUrl == null) {
       return Future.failedFuture("Missing " + XOkapiHeaders.URL);
     }
-    return populateCounterReportTitles(
-        new CounterReportContext(ctx, EusageDb.instance(vertx, ctx)), id, providerId,0);
+    routingContext = ctx;
+    db = EusageDb.instance(vertx, ctx);
+    return populateCounterReportTitles(id, providerId,0);
   }
 
   /**
@@ -70,8 +75,7 @@ public class CounterReports45 {
    * including all providers when no filter is supplied. Wait for the page's writes before fetching
    * the next page.
    */
-  private Future<Boolean> populateCounterReportTitles(CounterReportContext context, String id,
-                                                      String providerId, int offset) {
+  private Future<Boolean> populateCounterReportTitles(String id, String providerId, int offset) {
 
     Promise<Void> promise = Promise.promise();
     String parms = "";
@@ -85,8 +89,8 @@ public class CounterReports45 {
     List<Future<Void>> futures = new ArrayList<>();
     AtomicInteger pathSize = new AtomicInteger(id != null ? 1 : 0);
     AtomicInteger totalRecords = new AtomicInteger(0);
-    return context.db.pool().getConnection().compose(con -> {
-      populateCounterReportHandle(context, parser, futures, pathSize, totalRecords, con);
+    return db.getOrMakeConnection().compose(na -> {
+      populateCounterReportHandle(parser, futures, pathSize, totalRecords);
       parser.exceptionHandler(x -> {
         log.error("GET {} returned bad JSON: {}", uri, x.getMessage(), x);
         promise.tryFail("GET " + uri + " returned bad JSON: " + x.getMessage());
@@ -95,7 +99,7 @@ public class CounterReports45 {
           Future.join(futures)
               .onComplete(x -> promise.handle(x.mapEmpty()))
       );
-      return api.getRequest(context.ctx, uri)
+      return api.getRequest(routingContext, uri)
           .as(BodyCodec.jsonStream(parser))
           .send()
           .compose(res -> {
@@ -107,14 +111,14 @@ public class CounterReports45 {
                   + res.statusCode());
             }
             return promise.future().map(true);
-          })
-          .eventually(() -> Future.join(futures).eventually(con::close))
-          .compose(res -> {
-            if (offset + limit >= totalRecords.get()) {
-              return Future.succeededFuture(res);
-            }
-            return populateCounterReportTitles(context, id, providerId, offset + limit);
           });
+    })
+    .eventually(() -> Future.join(futures).eventually(db::closeConnection))
+    .compose(res -> {
+      if (offset + limit >= totalRecords.get()) {
+        return Future.succeededFuture(res);
+      }
+      return populateCounterReportTitles(id, providerId, offset + limit);
     });
   }
 
@@ -122,10 +126,9 @@ public class CounterReports45 {
    * Configure the streaming parser to track report and provider IDs, schedule removal of previous
    * usage and collect pending writes for each report item.
    */
-  private void populateCounterReportHandle(
-      CounterReportContext context, JsonParser parser,
+  private void populateCounterReportHandle(JsonParser parser,
       List<Future<Void>> futures, AtomicInteger pathSize,
-      AtomicInteger totalRecords, SqlConnection con) {
+      AtomicInteger totalRecords) {
     AtomicBoolean objectMode = new AtomicBoolean(false);
     JsonObject counterReportItem = new JsonObject();
     parser.handler(event -> {
@@ -142,7 +145,7 @@ public class CounterReports45 {
       if (objectMode.get() && event.isObject()) {
         counterReportItem.put("reportItem", event.objectValue());
         log.info("counter item {}", counterReportItem::encodePrettily);
-        futures.add(handleReport(context.db, con, context.ctx, counterReportItem, context));
+        futures.add(handleReport(counterReportItem));
       } else {
         String f = event.fieldName();
         log.debug("Field = {} pathSize={}", f, pathSize.get());
@@ -153,7 +156,7 @@ public class CounterReports45 {
           if ("id".equals(f)) {
             counterReportItem.put("id", event.stringValue());
             futures.add(
-                clearTdEntry(context.db, con, UUID.fromString(counterReportItem.getString("id")))
+                clearTdEntry(db, UUID.fromString(counterReportItem.getString("id")))
             );
           }
           if ("providerId".equals(f) || "release".equals(f)) {
@@ -172,8 +175,7 @@ public class CounterReports45 {
    * Process a single COUNTER report item form the reportItems (R4) or Report_Items (R5) array.
    * Resolve its local title entry and store the associated usage observation.
    */
-  Future<Void> handleReport(EusageDb db, SqlConnection con, RoutingContext ctx,
-                            JsonObject counterReportItem, CounterReportContext context) {
+  private Future<Void> handleReport(JsonObject counterReportItem) {
 
     final UUID counterReportId = UUID.fromString(counterReportItem.getString("id"));
     final UUID providerId = UUID.fromString(counterReportItem.getString("providerId"));
@@ -184,8 +186,8 @@ public class CounterReports45 {
     }
     log.info("handleReport release={} title={} match={}",
         usage.release(), usage.title(), usage.onlineIssn());
-    return upsertTitleEntryCounterReport(db, con, ctx, context, usage)
-        .compose(titleEntryId -> insertTdEntry(db, con, titleEntryId, counterReportId,
+    return upsertTitleEntryCounterReport(usage)
+        .compose(titleEntryId -> insertTdEntry(titleEntryId, counterReportId,
             providerId, usage));
   }
 
@@ -193,8 +195,8 @@ public class CounterReports45 {
    * Delete a report's previous usage observations before reimporting it, retaining the shared
    * title entries and their matches.
    */
-  static Future<Void> clearTdEntry(EusageDb db, SqlConnection con, UUID counterReportId) {
-    return con.preparedQuery("DELETE FROM " + db.titleDataTable()
+  private Future<Void> clearTdEntry(EusageDb db, UUID counterReportId) {
+    return db.connection().preparedQuery("DELETE FROM " + db.titleDataTable()
             + " WHERE counterReportId = $1")
         .execute(Tuple.of(counterReportId))
         .mapEmpty();
@@ -204,9 +206,9 @@ public class CounterReports45 {
    * Store one title's usage counts, dates and access classification with the source report and
    * provider for later aggregation.
    */
-  static Future<Void> insertTdEntry(EusageDb db, SqlConnection con, UUID titleEntryId,
+  private Future<Void> insertTdEntry(UUID titleEntryId,
       UUID counterReportId, UUID providerId, CounterUsage usage) {
-    return con.preparedQuery("INSERT INTO " + db.titleDataTable()
+    return db.connection().preparedQuery("INSERT INTO " + db.titleDataTable()
             + "(id, titleEntryId,"
             + " counterReportId, counterReportTitle, providerId,"
             + " publicationDate, usageDateRange,"
@@ -225,10 +227,10 @@ public class CounterReports45 {
    * and manual decisions, otherwise try matching by online ISSN, print ISSN or ISBN in that order
    * of preference.
    */
-  Future<UUID> upsertTitleEntryCounterReport(EusageDb db, SqlConnection con,
-      RoutingContext ctx, CounterReportContext context, CounterUsage usage) {
+  private Future<UUID> upsertTitleEntryCounterReport(CounterUsage usage) {
 
-    return con.preparedQuery("SELECT * FROM " + db.titleEntriesTable()
+    return db.connection().preparedQuery(
+        "SELECT * FROM " + db.titleEntriesTable()
             + " WHERE counterReportTitle = $1")
         .execute(Tuple.of(usage.title()))
         .compose(res1 -> {
@@ -251,14 +253,15 @@ public class CounterReports45 {
             if (row.getUUID("kbtitleid") != null || Boolean.TRUE.equals(kbManualMatch)) {
               return Future.succeededFuture(id);
             }
-            return ermTitleLookup2(ctx, identifier, type, context).compose(erm -> {
+            return ermTitleLookup2(identifier, type).compose(erm -> {
               if (erm == null) {
                 return Future.succeededFuture(id);
               }
               UUID kbTitleId = erm.getUUID(0);
               String kbTitleName = erm.getString(1);
               String publicationType = erm.getString(2);
-              return con.preparedQuery("UPDATE " + db.titleEntriesTable()
+              return db.connection().preparedQuery(
+                  "UPDATE " + db.titleEntriesTable()
                       + " SET"
                       + " kbTitleName = $2,"
                       + " kbTitleId = $3,"
@@ -267,17 +270,18 @@ public class CounterReports45 {
                   .execute(Tuple.of(id, kbTitleName, kbTitleId, publicationType)).map(id);
             });
           }
-          return ermTitleLookup2(ctx, identifier, type, context).compose(erm -> {
+          return ermTitleLookup2(identifier, type).compose(erm -> {
             UUID kbTitleId = erm != null ? erm.getUUID(0) : null;
             String kbTitleName = erm != null ? erm.getString(1) : null;
             String publicationType = erm != null ? erm.getString(2) : null;
 
-            return updateTitleEntryByKbTitle(db, con, kbTitleId, usage, publicationType)
+            return updateTitleEntryByKbTitle(kbTitleId, usage, publicationType)
                 .compose(id -> {
                   if (id != null) {
                     return Future.succeededFuture(id);
                   }
-                  return con.preparedQuery(" INSERT INTO " + db.titleEntriesTable()
+                  return db.connection().preparedQuery(
+                      " INSERT INTO " + db.titleEntriesTable()
                           + "(id, counterReportTitle,"
                           + " kbTitleName, kbTitleId,"
                           + " kbManualMatch, printISSN, onlineISSN, ISBN, DOI, publicationType)"
@@ -288,7 +292,8 @@ public class CounterReports45 {
                           false, usage.printIssn(), usage.onlineIssn(),
                           usage.isbn(), usage.doi(), publicationType))
                       .compose(x ->
-                          con.preparedQuery("SELECT id FROM " + db.titleEntriesTable()
+                          db.connection().preparedQuery(
+                              "SELECT id FROM " + db.titleEntriesTable()
                                   + " WHERE counterReportTitle = $1")
                               .execute(Tuple.of(usage.title()))
                               .map(res2 -> res2.iterator().next().getUUID("id")));
@@ -301,13 +306,13 @@ public class CounterReports45 {
    * Attach COUNTER metadata to a local title already identified by its knowledge base ID. Return
    * its local ID or {@code null} if no entry can be reused.
    */
-  Future<UUID> updateTitleEntryByKbTitle(EusageDb db, SqlConnection con, UUID kbTitleId,
+  private Future<UUID> updateTitleEntryByKbTitle(UUID kbTitleId,
       CounterUsage usage, String publicationType) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture(null);
     }
-    return con.preparedQuery("SELECT id FROM " + db.titleEntriesTable()
+    return db.connection().preparedQuery("SELECT id FROM " + db.titleEntriesTable()
             + " WHERE kbTitleId = $1")
         .execute(Tuple.of(kbTitleId)).compose(res -> {
           if (!res.iterator().hasNext()) {
@@ -315,7 +320,7 @@ public class CounterReports45 {
           }
           Row row = res.iterator().next();
           UUID id = row.getUUID("id");
-          return con.preparedQuery("UPDATE " + db.titleEntriesTable()
+          return db.connection().preparedQuery("UPDATE " + db.titleEntriesTable()
                   + " SET"
                   + " counterReportTitle = $2,"
                   + " printISSN = $3,"
@@ -334,24 +339,23 @@ public class CounterReports45 {
    * Reuse identifier matches during a COUNTER import. If the original lookup misses, retry without
    * hyphens before caching the result.
    */
-  Future<Tuple> ermTitleLookup2(RoutingContext ctx, String identifier, String type,
-                                CounterReportContext context) {
+  private Future<Tuple> ermTitleLookup2(String identifier, String type) {
     if (identifier == null) {
       return Future.succeededFuture();
     }
-    if (context.containsErmTitle(type, identifier)) {
-      return Future.succeededFuture(context.getErmTitle(type, identifier));
+    if (ermTitles.containsErmTitle(type, identifier)) {
+      return Future.succeededFuture(ermTitles.getErmTitle(type, identifier));
     }
     // some titles do not have hyphen in identifier, so try that as well
     String identifierNoHyphen = identifier.replace("-", "");
-    return ermTitleLookup(ctx, identifier, type)
+    return ermTitleLookup(identifier, type)
         .compose(x -> x != null || identifierNoHyphen.equals(identifier)
             ? Future.succeededFuture(x)
-            : ermTitleLookup(ctx, identifierNoHyphen, type)
+            : ermTitleLookup(identifierNoHyphen, type)
         )
         .map(t -> {
           // context the result including null : not found.
-          context.addErmTitle(type, identifier, t);
+          ermTitles.addErmTitle(type, identifier, t);
           return t;
         });
   }
@@ -360,16 +364,35 @@ public class CounterReports45 {
    * Search ERM by identifier and type for a COUNTER title. Return the first match or {@code null}
    * if there is none.
    */
-  Future<Tuple> ermTitleLookup(RoutingContext ctx, String identifier, String type) {
+  private Future<Tuple> ermTitleLookup(String identifier, String type) {
     // assuming identifier only has unreserved characters
     // what if there's more than one hit?
     String uri = "/erm/titles?"
         + "filters=(identifiers.identifier.ns.value%3D%3D" + type
         + "%26%26identifiers.identifier.value%3D%3D" + identifier + ")";
-    return api.getRequestSend(ctx, uri)
+    return api.getRequestSend(routingContext, uri)
         .map(res -> {
           JsonArray ar = res.bodyAsJsonArray();
           return ar.isEmpty() ? null : AgreementLines.parseErmTitle(ar.getJsonObject(0));
         });
+  }
+
+  static class ErmTitles {
+    Map<String, Tuple> entries = new HashMap<>();
+
+    ErmTitles() {
+    }
+
+    void addErmTitle(String type, String identifier, Tuple value) {
+      entries.put(type + "-" + identifier, value);
+    }
+
+    boolean containsErmTitle(String type, String identifier) {
+      return entries.containsKey(type + "-" + identifier);
+    }
+
+    Tuple getErmTitle(String type, String identifier) {
+      return entries.get(type + "-" + identifier);
+    }
   }
 }
