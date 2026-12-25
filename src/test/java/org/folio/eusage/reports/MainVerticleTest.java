@@ -189,7 +189,7 @@ public class MainVerticleTest {
             .add(new JsonObject().put("Metric_Type", "Unique_Item_Requests").put("Count", unique))));
   }
 
-  static void getCounterReportsChunk(RoutingContext ctx, int offset, int limit, int max, boolean first) {
+  static void writeNextCounterReport(RoutingContext ctx, int offset, int limit, int max, boolean first) {
     if (offset >= max || limit <= 0) {
       ctx.response().end("], \"totalRecords\": " + max + "}");
       return;
@@ -198,8 +198,11 @@ public class MainVerticleTest {
     JsonObject counterReport = offset == 0
         ? getCounterReport5Mock(UUID.randomUUID(), offset + 1)
         : getCounterReport4Mock(UUID.randomUUID(), offset + 1);
+    if (Boolean.parseBoolean(ctx.request().getParam("tiny"))) {
+      counterReport.remove("report");
+    }
     ctx.response().write(lead + counterReport.encode())
-        .onComplete(x -> getCounterReportsChunk(ctx, offset + 1, limit - 1, max, false));
+        .onComplete(x -> writeNextCounterReport(ctx, offset + 1, limit - 1, max, false));
   }
 
   static void getCounterReports(RoutingContext ctx) {
@@ -217,7 +220,7 @@ public class MainVerticleTest {
               total = 0;
             }
           }
-          getCounterReportsChunk(ctx, offset == null ? 0 : Integer.parseInt(offset),
+          writeNextCounterReport(ctx, offset == null ? 0 : Integer.parseInt(offset),
               limit == null ? 10 : Integer.parseInt(limit), total, true);
         });
   }
@@ -688,6 +691,28 @@ public class MainVerticleTest {
   @AfterClass
   public static void afterClass(TestContext context) {
     vertx.close().onComplete(context.asyncAssertSuccess());
+  }
+
+  @Test
+  public void testCounterReportsTiny(TestContext context) {
+    String url = "http://localhost:" + MOCK_PORT + "/counter-reports?limit=2";
+    JsonObject result = new JsonObject(RestAssured.get(url + "&tiny=true")
+        .then().statusCode(200).extract().asString());
+    context.assertEquals(5, result.getInteger("totalRecords"));
+    JsonArray reports = result.getJsonArray("counterReports");
+    context.assertEquals(2, reports.size());
+    for (int i = 0; i < reports.size(); i++) {
+      JsonObject metadata = reports.getJsonObject(i);
+      context.assertFalse(metadata.containsKey("report"));
+      context.assertNotNull(metadata.getString("id"));
+      context.assertEquals(usageProviderId.toString(), metadata.getString("providerId"));
+      context.assertEquals("2021-01", metadata.getString("yearMonth"));
+      context.assertEquals(i == 0 ? "5" : "4", metadata.getString("release"));
+      context.assertEquals(i == 0 ? "TR" : "JR1", metadata.getString("reportName"));
+    }
+    RestAssured.get(url + "&tiny=false").then().statusCode(200)
+        .body("counterReports[0].report.Report_Items", Matchers.notNullValue())
+        .body("counterReports[1].report.customer[0].reportItems", Matchers.notNullValue());
   }
 
   @Test
