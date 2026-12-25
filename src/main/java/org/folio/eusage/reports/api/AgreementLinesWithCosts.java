@@ -25,13 +25,13 @@ import org.apache.logging.log4j.Logger;
  * Imports agreement lines into the reporting database, linking titles and packages
  * to purchase orders, invoices, and fiscal years.
  */
-public class AgreementLines {
+public class AgreementLinesWithCosts {
 
   EusageReportsApi api;
-  private static final Logger log = LogManager.getLogger(AgreementLines.class);
+  private static final Logger log = LogManager.getLogger(AgreementLinesWithCosts.class);
 
 
-  public AgreementLines(EusageReportsApi api) {
+  public AgreementLinesWithCosts(EusageReportsApi api) {
     this.api = api;
   }
 
@@ -104,7 +104,7 @@ public class AgreementLines {
    * entitlements and orders.
    */
   static Future<Void> clearAgreement(EusageDb euDb, UUID agreementId) {
-    return euDb.connection().preparedQuery("DELETE FROM " + euDb.agreementEntriesTable()
+    return euDb.connection().preparedQuery("DELETE FROM " + euDb.subscriptionCostsTable()
             + " WHERE agreementId = $1")
         .execute(Tuple.of(agreementId))
         .mapEmpty();
@@ -179,13 +179,13 @@ public class AgreementLines {
    * Ensure an entitled title has a local entry and publication type so it can appear in reports
    * even before any matching usage arrives.
    */
-  Future<Void> createTitleFromAgreement(EusageDb euDb,
-                                        UUID kbTitleId, RoutingContext ctx) {
+  Future<Void> upsertMatchingEntries(EusageDb euDb,
+                                     UUID kbTitleId, RoutingContext ctx) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture();
     }
-    return euDb.connection().preparedQuery("SELECT * FROM " + euDb.titleEntriesTable()
+    return euDb.connection().preparedQuery("SELECT * FROM " + euDb.matchingTable()
             + " WHERE kbTitleId = $1")
         .execute(Tuple.of(kbTitleId))
         .compose(res -> {
@@ -198,14 +198,14 @@ public class AgreementLines {
             String kbTitleName = erm.getString(1);
             String publicationType = erm.getString(2);
             if (id == null) {
-              return euDb.connection().preparedQuery("INSERT INTO " + euDb.titleEntriesTable()
+              return euDb.connection().preparedQuery("INSERT INTO " + euDb.matchingTable()
                       + "(id, kbTitleName, kbTitleId, kbManualMatch, publicationType)"
                       + " VALUES ($1, $2, $3, $4, $5)")
                   .execute(Tuple.of(UUID.randomUUID(), kbTitleName, kbTitleId, false,
                       publicationType))
                   .mapEmpty();
             } else {
-              return euDb.connection().preparedQuery("UPDATE " + euDb.titleEntriesTable()
+              return euDb.connection().preparedQuery("UPDATE " + euDb.matchingTable()
                       + " SET publicationType = $2 WHERE id = $1")
                   .execute(Tuple.of(id, publicationType))
                   .mapEmpty();
@@ -218,18 +218,18 @@ public class AgreementLines {
    * Replace the local membership of a subscribed package with its current ERM contents and ensure
    * each member has a title entry.
    */
-  Future<Void> createPackageFromAgreement(EusageDb db, UUID kbPackageId,
+  Future<Void> recreatePackageMemberships(EusageDb db, UUID kbPackageId,
                                           String kbPackageName, RoutingContext ctx) {
 
     return ermPackageContentLookup(ctx, kbPackageId)
         .compose(list -> {
           Future<Void> future = db.connection().preparedQuery(
-              "DELETE FROM " + db.packageEntriesTable()
+              "DELETE FROM " + db.packageMembershipTable()
               + " WHERE kbPackageId = $1").execute(Tuple.of(kbPackageId)).mapEmpty();
           for (UUID kbTitleId : list) {
-            future = future.compose(x -> createTitleFromAgreement(db, kbTitleId, ctx));
+            future = future.compose(x -> upsertMatchingEntries(db, kbTitleId, ctx));
             future = future.compose(x ->
-                db.connection().preparedQuery("INSERT INTO " + db.packageEntriesTable()
+                db.connection().preparedQuery("INSERT INTO " + db.packageMembershipTable()
                         + "(kbPackageId, kbPackageName, kbTitleId)"
                         + "VALUES ($1, $2, $3)")
                     .execute(Tuple.of(kbPackageId, kbPackageName, kbTitleId))
@@ -266,9 +266,9 @@ public class AgreementLines {
           ? UUID.fromString(resourceObject.getString("id")) : null;
       String kbPackageName = titleInstance == null
           ? resourceObject.getString("name") : null;
-      Future<Void> future = createTitleFromAgreement(euDb, kbTitleId, ctx);
+      Future<Void> future = upsertMatchingEntries(euDb, kbTitleId, ctx);
       if (kbPackageId != null) {
-        future = future.compose(x -> createPackageFromAgreement(euDb, kbPackageId,
+        future = future.compose(x -> recreatePackageMemberships(euDb, kbPackageId,
             kbPackageName, ctx));
       }
       JsonArray poLines = agreementLine.getJsonArray("poLines");
@@ -290,7 +290,7 @@ public class AgreementLines {
                     + ") in PO lines " + poLine.encodePrettily());
               }
               currencyObj.put("currency", newCurrency);
-              return populateParsedPoLine(euDb, agreementId, agreementLineId,
+              return createAgreementLinesPerSubscriptionPeriod(euDb, agreementId, agreementLineId,
                   coverageDateRanges, type, kbTitleId, kbPackageId, poLineId, poResult);
             });
       }
@@ -315,7 +315,7 @@ public class AgreementLines {
     Double encumberedCost = poResult.getDouble("encumberedCost");
     String poLineNumber = poResult.getString("poLineNumber");
     return db.connection().preparedQuery(
-            "INSERT INTO " + db.agreementEntriesTable()
+            "INSERT INTO " + db.subscriptionCostsTable()
                 + "(id, kbTitleId, kbPackageId, type,"
                 + " agreementId, agreementLineId, poLineId,"
                 + " encumberedCost, invoicedCost,"
@@ -341,7 +341,7 @@ public class AgreementLines {
 
     UUID id = UUID.randomUUID();
     return db.connection().preparedQuery(
-            "INSERT INTO " + db.agreementEntriesTable()
+            "INSERT INTO " + db.subscriptionCostsTable()
                 + "(id, kbTitleId, kbPackageId, type, agreementId, agreementLineId,"
                 + " coverageDateRanges)"
                 + " VALUES($1, $2, $3, $4, $5, $6, $7)")
@@ -354,9 +354,9 @@ public class AgreementLines {
    * Expand a parsed order line into an agreement entry for each recorded period, retaining a
    * single entry when no period was available.
    */
-  private Future<Void> populateParsedPoLine(EusageDb db, UUID agreementId,
-      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-      UUID kbPackageId, UUID poLineId, JsonObject poResult) {
+  private Future<Void> createAgreementLinesPerSubscriptionPeriod(
+      EusageDb db, UUID agreementId, UUID agreementLineId, String coverageDateRanges,
+      String type, UUID kbTitleId, UUID kbPackageId, UUID poLineId, JsonObject poResult) {
 
     JsonArray fiscalYears = poResult.getJsonArray("fiscalYear");
     JsonArray subscriptionPeriods = poResult.getJsonArray("subscriptionPeriods");

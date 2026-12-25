@@ -2,6 +2,7 @@ package org.folio.eusage.reports.api;
 
 import io.vertx.core.json.JsonObject;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -22,9 +23,9 @@ public class CounterReport45ParserTest {
           }]
         }
         """);
-    Assert.assertEquals(new CounterUsage("5", "Journal", "1234-5678", "2345-6789",
+    Assert.assertEquals(List.of(new CounterUsage("5", "Journal", "1234-5678", "2345-6789",
         null, null, LocalDate.of(2021, 1, 1), "[2023-02-05,2023-02-18]", "OA_Gold",
-        "Regular", "Journal", 12, 7), CounterReport45Parser.parseUsage("5", item));
+        "Regular", "Journal", 12, 7)), CounterReport45Parser.parseUsage("5", item));
   }
 
   @Test
@@ -39,8 +40,8 @@ public class CounterReport45ParserTest {
           }]
         }
         """);
-    Assert.assertEquals(new CounterUsage("4", "Book", null, null, "9780123456789", null,
-        null, "[2018-01-01,2018-01-31]", null, null, null, 4, 0),
+    Assert.assertEquals(List.of(new CounterUsage("4", "Book", null, null, "9780123456789", null,
+            null, "[2018-01-01,2018-01-31]", null, null, null, 4, 0)),
         CounterReport45Parser.parseUsage("4", item));
   }
 

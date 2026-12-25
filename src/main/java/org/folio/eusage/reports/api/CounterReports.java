@@ -31,16 +31,16 @@ import org.folio.okapi.common.XOkapiHeaders;
  * Imports title usage from COUNTER 4/5 reports and matches titles to knowledge base
  * records using their identifiers.
  */
-public class CounterReports45 {
+public class CounterReports {
 
   private final EusageReportsApi api;
   private final ErmTitles ermTitles;
   private RoutingContext routingContext;
   private EusageDb db;
 
-  private static final Logger log = LogManager.getLogger(CounterReports45.class);
+  private static final Logger log = LogManager.getLogger(CounterReports.class);
 
-  public CounterReports45(EusageReportsApi api) {
+  public CounterReports(EusageReportsApi api) {
     this.api = api; // for calling request method in EusageReportsApi
     ermTitles = new ErmTitles();
   }
@@ -156,7 +156,7 @@ public class CounterReports45 {
           if ("id".equals(f)) {
             counterReportItem.put("id", event.stringValue());
             futures.add(
-                clearTdEntry(db, UUID.fromString(counterReportItem.getString("id")))
+                clearUsageReport(db, UUID.fromString(counterReportItem.getString("id")))
             );
           }
           if ("providerId".equals(f) || "release".equals(f)) {
@@ -179,24 +179,42 @@ public class CounterReports45 {
 
     final UUID counterReportId = UUID.fromString(counterReportItem.getString("id"));
     final UUID providerId = UUID.fromString(counterReportItem.getString("providerId"));
-    CounterUsage usage = CounterReport45Parser.parseUsage(counterReportItem.getString("release"),
-        counterReportItem.getJsonObject("reportItem"));
-    if (usage == null) {
+    final String version = counterReportItem.getString("release");
+    List<CounterUsage> usages;
+    if ("4".equals(version) || "5".equals(version)) {
+      usages = CounterReport45Parser.parseUsage(counterReportItem.getString("release"),
+          counterReportItem.getJsonObject("reportItem"));
+    } else if ("5.1".equals(version)) {
+      log.error("COUNTER version 5.1 is not yet supported by this module.");
+      return Future.succeededFuture();
+    } else {
+      log.error("Unsupported COUNTER version [{}]", version);
       return Future.succeededFuture();
     }
-    log.info("handleReport release={} title={} match={}",
-        usage.release(), usage.title(), usage.onlineIssn());
-    return upsertTitleEntryCounterReport(usage)
-        .compose(titleEntryId -> insertTdEntry(titleEntryId, counterReportId,
-            providerId, usage));
+
+    if (usages == null || usages.isEmpty()) {
+      return Future.succeededFuture();
+    }
+
+    return persistKbTitleCounterTitleMatch(usages.getFirst())
+      .compose(titleEntryId -> {
+        List<Future<Void>> inserts = new ArrayList<>();
+        for (CounterUsage usage : usages) {
+          log.info("handleReport release={} title={} match={}",
+              usage.release(), usage.title(), usage.onlineIssn());
+          inserts.add(persistUsageReport(titleEntryId, counterReportId,
+              providerId, usage));
+        }
+        return Future.join(inserts).mapEmpty();
+      });
   }
 
   /**
    * Delete a report's previous usage observations before reimporting it, retaining the shared
    * title entries and their matches.
    */
-  private Future<Void> clearTdEntry(EusageDb db, UUID counterReportId) {
-    return db.connection().preparedQuery("DELETE FROM " + db.titleDataTable()
+  private Future<Void> clearUsageReport(EusageDb db, UUID counterReportId) {
+    return db.connection().preparedQuery("DELETE FROM " + db.usageTable()
             + " WHERE counterReportId = $1")
         .execute(Tuple.of(counterReportId))
         .mapEmpty();
@@ -206,19 +224,21 @@ public class CounterReports45 {
    * Store one title's usage counts, dates and access classification with the source report and
    * provider for later aggregation.
    */
-  private Future<Void> insertTdEntry(UUID titleEntryId,
-      UUID counterReportId, UUID providerId, CounterUsage usage) {
-    return db.connection().preparedQuery("INSERT INTO " + db.titleDataTable()
+  private Future<Void> persistUsageReport(UUID titleEntryId, UUID counterReportId, UUID providerId,
+                                          CounterUsage usage) {
+    return db.connection().preparedQuery("INSERT INTO " + db.usageTable()
             + "(id, titleEntryId,"
             + " counterReportId, counterReportTitle, providerId,"
             + " publicationDate, usageDateRange,"
-            + " uniqueAccessCount, totalAccessCount, openAccess)"
-            + " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+            + " uniqueAccessCount, totalAccessCount, openAccess,"
+            + " counterRelease, accessType, accessMethod, dataType)"
+            + " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)")
         .execute(Tuple.of(UUID.randomUUID(), titleEntryId,
             counterReportId, usage.title(), providerId,
             usage.publicationDate(), usage.usageDateRange(),
             usage.uniqueItemRequests(), usage.totalItemRequests(),
-            "OA_Gold".equals(usage.accessType())))
+            "OA_Gold".equals(usage.accessType()), usage.release(),
+            usage.accessType(), usage.accessMethod(), usage.dataType()))
         .mapEmpty();
   }
 
@@ -227,10 +247,10 @@ public class CounterReports45 {
    * and manual decisions, otherwise try matching by online ISSN, print ISSN or ISBN in that order
    * of preference.
    */
-  private Future<UUID> upsertTitleEntryCounterReport(CounterUsage usage) {
+  private Future<UUID> persistKbTitleCounterTitleMatch(CounterUsage usage) {
 
     return db.connection().preparedQuery(
-        "SELECT * FROM " + db.titleEntriesTable()
+        "SELECT * FROM " + db.matchingTable()
             + " WHERE counterReportTitle = $1")
         .execute(Tuple.of(usage.title()))
         .compose(res1 -> {
@@ -250,9 +270,12 @@ public class CounterReports45 {
             Row row = res1.iterator().next();
             UUID id = row.getUUID("id");
             Boolean kbManualMatch = row.getBoolean("kbmanualmatch");
+
+            // Already matched or reserved for manual matching?
             if (row.getUUID("kbtitleid") != null || Boolean.TRUE.equals(kbManualMatch)) {
               return Future.succeededFuture(id);
             }
+            // Else: Try matching
             return ermTitleLookup2(identifier, type).compose(erm -> {
               if (erm == null) {
                 return Future.succeededFuture(id);
@@ -261,7 +284,7 @@ public class CounterReports45 {
               String kbTitleName = erm.getString(1);
               String publicationType = erm.getString(2);
               return db.connection().preparedQuery(
-                  "UPDATE " + db.titleEntriesTable()
+                  "UPDATE " + db.matchingTable()
                       + " SET"
                       + " kbTitleName = $2,"
                       + " kbTitleId = $3,"
@@ -275,13 +298,13 @@ public class CounterReports45 {
             String kbTitleName = erm != null ? erm.getString(1) : null;
             String publicationType = erm != null ? erm.getString(2) : null;
 
-            return updateTitleEntryByKbTitle(kbTitleId, usage, publicationType)
+            return updateMatchEntry(kbTitleId, usage, publicationType)
                 .compose(id -> {
                   if (id != null) {
                     return Future.succeededFuture(id);
                   }
                   return db.connection().preparedQuery(
-                      " INSERT INTO " + db.titleEntriesTable()
+                      " INSERT INTO " + db.matchingTable()
                           + "(id, counterReportTitle,"
                           + " kbTitleName, kbTitleId,"
                           + " kbManualMatch, printISSN, onlineISSN, ISBN, DOI, publicationType)"
@@ -293,7 +316,7 @@ public class CounterReports45 {
                           usage.isbn(), usage.doi(), publicationType))
                       .compose(x ->
                           db.connection().preparedQuery(
-                              "SELECT id FROM " + db.titleEntriesTable()
+                              "SELECT id FROM " + db.matchingTable()
                                   + " WHERE counterReportTitle = $1")
                               .execute(Tuple.of(usage.title()))
                               .map(res2 -> res2.iterator().next().getUUID("id")));
@@ -306,13 +329,13 @@ public class CounterReports45 {
    * Attach COUNTER metadata to a local title already identified by its knowledge base ID. Return
    * its local ID or {@code null} if no entry can be reused.
    */
-  private Future<UUID> updateTitleEntryByKbTitle(UUID kbTitleId,
-      CounterUsage usage, String publicationType) {
+  private Future<UUID> updateMatchEntry(UUID kbTitleId,
+                                        CounterUsage usage, String publicationType) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture(null);
     }
-    return db.connection().preparedQuery("SELECT id FROM " + db.titleEntriesTable()
+    return db.connection().preparedQuery("SELECT id FROM " + db.matchingTable()
             + " WHERE kbTitleId = $1")
         .execute(Tuple.of(kbTitleId)).compose(res -> {
           if (!res.iterator().hasNext()) {
@@ -320,7 +343,7 @@ public class CounterReports45 {
           }
           Row row = res.iterator().next();
           UUID id = row.getUUID("id");
-          return db.connection().preparedQuery("UPDATE " + db.titleEntriesTable()
+          return db.connection().preparedQuery("UPDATE " + db.matchingTable()
                   + " SET"
                   + " counterReportTitle = $2,"
                   + " printISSN = $3,"
@@ -354,7 +377,7 @@ public class CounterReports45 {
             : ermTitleLookup(identifierNoHyphen, type)
         )
         .map(t -> {
-          // context the result including null : not found.
+          // cache the result including null : not found.
           ermTitles.addErmTitle(type, identifier, t);
           return t;
         });
@@ -373,7 +396,7 @@ public class CounterReports45 {
     return api.getRequestSend(routingContext, uri)
         .map(res -> {
           JsonArray ar = res.bodyAsJsonArray();
-          return ar.isEmpty() ? null : AgreementLines.parseErmTitle(ar.getJsonObject(0));
+          return ar.isEmpty() ? null : AgreementLinesWithCosts.parseErmTitle(ar.getJsonObject(0));
         });
   }
 

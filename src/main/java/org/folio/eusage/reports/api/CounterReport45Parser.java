@@ -3,6 +3,8 @@ package org.folio.eusage.reports.api;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Converts COUNTER 4 and 5 report items into usage observations. */
 final class CounterReport45Parser {
@@ -12,7 +14,9 @@ final class CounterReport45Parser {
   }
 
   /** Parse a COUNTER 4 or 5 item, returning null for items without a title. */
-  static CounterUsage parseUsage(String release, JsonObject reportItem) {
+  static List<CounterUsage> parseUsage(String release, JsonObject reportItem) {
+    // V. 4, 5 will only record one, but 5.1 (coming) can have multiple.
+    List<CounterUsage> usages = new ArrayList<>();
     String title = reportItem.getString(altKey(reportItem, "itemName", "Title"));
     if (title == null) {
       return null;
@@ -28,13 +32,14 @@ final class CounterReport45Parser {
             : yop != 1 && yop != 9999 ? LocalDate.of(yop, 1, 1)
             : null;
 
-    return new CounterUsage(release, title, identifiers.getString("printISSN"),
+    usages.add(new CounterUsage(release, title, identifiers.getString("printISSN"),
         identifiers.getString("onlineISSN"), identifiers.getString("ISBN"),
         identifiers.getString("DOI"),
         pubdate, getUsageDate(reportItem), reportItem.getString("Access_Type"),
         reportItem.getString("Access_Method"), reportItem.getString("Data_Type"),
         getTotalCount(reportItem, "Total_Item_Requests"),
-        getTotalCount(reportItem, "Unique_Item_Requests"));
+        getTotalCount(reportItem, "Unique_Item_Requests")));
+    return usages;
   }
 
   /**
