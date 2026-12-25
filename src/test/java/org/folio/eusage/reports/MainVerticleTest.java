@@ -189,7 +189,8 @@ public class MainVerticleTest {
             .add(new JsonObject().put("Metric_Type", "Unique_Item_Requests").put("Count", unique))));
   }
 
-  static void writeNextCounterReport(RoutingContext ctx, int offset, int limit, int max, boolean first) {
+  static void writeNextCounterReport(
+      RoutingContext ctx, int offset, int limit, int max, boolean first) {
     if (offset >= max || limit <= 0) {
       ctx.response().end("], \"totalRecords\": " + max + "}");
       return;
