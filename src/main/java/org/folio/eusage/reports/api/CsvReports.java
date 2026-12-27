@@ -56,6 +56,7 @@ public final class CsvReports {
     for (int i = 0; i < accessCountPeriods.size(); i++) {
       writer.print(accessCountPeriods.getString(i));
     }
+    writer.print("COUNTER release");
     writer.println();
 
     getUseTotalsCsv(json, groupByPublicationYear, periodOfUse, writer, "total");
@@ -84,6 +85,7 @@ public final class CsvReports {
       for (int i = 0; i < accessCountsByPeriod.size(); i++) {
         writer.print(accessCountsByPeriod.getLong(i));
       }
+      writer.print(item.getString("counterRelease"));
       writer.println();
     }
   }
@@ -108,6 +110,7 @@ public final class CsvReports {
     for (int i = 0; i < totalItemRequestsPeriod.size(); i++) {
       writer.print(totalItemRequestsPeriod.getLong(i));
     }
+    writer.print(null);
     writer.println();
   }
 
@@ -142,6 +145,7 @@ public final class CsvReports {
     writer.print("Unique item requests");
     writer.print("Cost per request - total");
     writer.print("Cost per request - unique");
+    writer.print("COUNTER release");
     writer.println();
 
     writer.print("Totals"); // agreement line
@@ -172,6 +176,7 @@ public final class CsvReports {
         : formatCost(amountPaidTotal / totalItemRequests));
     writer.print(uniqueItemRequests == 0 || amountPaidTotal == null ? null
         : formatCost(amountPaidTotal / uniqueItemRequests));
+    writer.print(null);
     writer.println();
 
     for (int i = 0; i < items.size(); i++) {
@@ -195,6 +200,7 @@ public final class CsvReports {
       writer.print(item.getLong("uniqueItemRequests"));
       writer.print(item.getDouble("costPerTotalRequest"));
       writer.print(item.getDouble("costPerUniqueRequest"));
+      writer.print(item.getString("counterRelease"));
       writer.println();
     }
   }

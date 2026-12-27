@@ -232,6 +232,7 @@ public class UsageReports {
 
     String sql = "SELECT " + db.matchingTable() + ".kbTitleId AS kbId, kbTitleName AS title,"
         + " kbPackageId, kbPackageName, printISSN, onlineISSN, ISBN,"
+        + " NULL AS counterRelease, NULL AS accessType, NULL AS usageId,"
         + " NULL AS publicationDate, NULL AS usageDateRange,"
         + " NULL AS uniqueAccessCount, NULL AS totalAccessCount, TRUE AS openAccess"
         + " FROM " + db.subscriptionCostsTable()
@@ -244,6 +245,7 @@ public class UsageReports {
         + " UNION "
         + "SELECT " + db.matchingTable() + ".kbTitleId AS kbId, kbTitleName AS title,"
         + " kbPackageId, kbPackageName, printISSN, onlineISSN, ISBN,"
+        + " counterRelease, accessType, " + db.usageTable() + ".id AS usageId,"
         + " publicationDate, usageDateRange, uniqueAccessCount, totalAccessCount, openAccess"
         + " FROM " + db.subscriptionCostsTable()
         + " LEFT JOIN " + db.packageMembershipTable() + " USING (kbPackageId)"
@@ -270,6 +272,7 @@ public class UsageReports {
     String sql = "SELECT "
         + " " + db.matchingTable() + ".kbTitleId AS kbId, kbTitleName AS title,"
         + " kbPackageId, kbPackageName, printISSN, onlineISSN, ISBN,"
+        + " NULL AS counterRelease, NULL AS accessType, NULL AS usageId,"
         + " NULL AS publicationDate, NULL AS usageDateRange,"
         + " NULL AS uniqueAccessCount, NULL AS totalAccessCount, TRUE AS openAccess,"
         + " orderType, poLineNumber, invoiceNumbers,"
@@ -286,6 +289,7 @@ public class UsageReports {
         + " SELECT "
         + " " + db.matchingTable() + ".kbTitleId AS kbId, kbTitleName AS title,"
         + " kbPackageId, kbPackageName, printISSN, onlineISSN, ISBN,"
+        + " counterRelease, accessType, " + db.usageTable() + ".id AS usageId,"
         + " publicationDate, usageDateRange, uniqueAccessCount, totalAccessCount, openAccess,"
         + " orderType, poLineNumber, invoiceNumbers,"
         + " fiscalYearRange, subscriptionDateRange,"

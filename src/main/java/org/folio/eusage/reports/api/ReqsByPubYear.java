@@ -77,8 +77,9 @@ public final class ReqsByPubYear {
       String pubPeriodLabel = Periods.periodLabelFloor(publicationDate, pubPeriodInMonths,
           "nopub");
 
-      String accessType = row.getBoolean("openaccess") ? "OA_Gold" : "Controlled";
-      String itemKey = kbId + "," + usePeriodLabel + "," + accessType;
+      String accessType = UseOverTime.accessType(row);
+      String itemKey = kbId + "," + usePeriodLabel + "," + accessType
+          + "," + row.getString("counterrelease");
       String dupKey = itemKey + "," + publicationDate + "," + usageDateRange;
       Integer idx = pubYearIndexMap.get(pubPeriodLabel);
       if (idx != null) {

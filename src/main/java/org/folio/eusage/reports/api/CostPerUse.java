@@ -27,6 +27,7 @@ public final class CostPerUse {
     JsonArray totalRequests = new JsonArray();
     JsonArray uniqueRequests = new JsonArray();
     List<Set<UUID>> titlesByPeriod = new ArrayList<>();
+    Map<String,Set<String>> releases = new HashMap<>();
     Map<String,JsonObject> totalItems = new HashMap<>();
     List<Map<UUID,Double>> paidByPeriodMap = new ArrayList<>();
     Map<String,Set<String>> titlesInSubscription = new HashMap<>();
@@ -206,6 +207,10 @@ public final class CostPerUse {
       if (thisPeriodMonths == 0) {
         return;
       }
+      String release = row.getString("counterrelease");
+      if (release != null) {
+        releases.computeIfAbsent(itemKey, key -> new TreeSet<>()).add(release);
+      }
       long totalItemRequestsByPeriod = row.getLong("totalaccesscount");
       totalRequests.set(idx, totalRequests.getLong(idx) + totalItemRequestsByPeriod);
       item.put("totalItemRequests", item.getLong("totalItemRequests")
@@ -230,6 +235,8 @@ public final class CostPerUse {
         }
       }
     });
+    releases.forEach((key, values) ->
+        totalItems.get(key).put("counterRelease", String.join(", ", values)));
     JsonArray totalItemCostsPerRequestsByPeriod = new JsonArray();
     JsonArray uniqueItemCostsPerRequestsByPeriod = new JsonArray();
     JsonArray totalItemRequestsByPeriod = new JsonArray();

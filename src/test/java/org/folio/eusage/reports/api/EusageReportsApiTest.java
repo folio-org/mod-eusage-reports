@@ -380,6 +380,25 @@ public class EusageReportsApiTest {
   }
 
   @Test
+  public void separateCounterReleases(TestContext context) {
+    db.pool().preparedQuery("INSERT INTO " + db.usageTable()
+        + " (id, titleEntryId, usageDateRange, publicationDate, openAccess,"
+        + " uniqueAccessCount, totalAccessCount, counterRelease, accessMethod)"
+        + " SELECT gen_random_uuid(), $1, '[2050-01-01,2050-02-01)', DATE '2049-01-01',"
+        + " false, 1, 2, version, method FROM (VALUES ('5', 'Regular'),"
+        + " ('5.1', 'Regular'), ('5.1', 'TDM')) AS usage(version, method)")
+        .execute(Tuple.of(te11))
+        .compose(x -> getUseOverTime(Format.JOURNAL, true, a1, null, "2050-01", "2050-01"))
+        .onComplete(context.asyncAssertSuccess(json -> {
+          assertThat(json.getLong("totalItemRequestsTotal"), is(6L));
+          String csv = CsvReports.getUseOverTime2Csv(json, false, false);
+          assertThat(csv, containsString("2050-01,COUNTER release"));
+          assertThat(csv, containsString("Controlled,Total_Item_Requests,2,2,5"));
+          assertThat(csv, containsString("Controlled,Total_Item_Requests,4,4,5.1"));
+        }));
+  }
+
+  @Test
   public void useOverTime(TestContext context) {
     getUseOverTime(Format.JOURNAL, true, a1, null, "2020-04", "2020-05")
     .onComplete(context.asyncAssertSuccess(json -> {

@@ -75,8 +75,9 @@ public final class ReqsByDateOfUse {
         Long uniqueAccessCountPeriod = o.getLong(pubPeriodLabel, 0L);
         o.put(pubPeriodLabel, uniqueAccessCountPeriod + uniqueAccessCount);
 
-        String accessType = row.getBoolean("openaccess") ? "OA_Gold" : "Controlled";
-        String itemKey = kbId + "," + pubPeriodLabel + "," + accessType;
+        String accessType = UseOverTime.accessType(row);
+        String itemKey = kbId + "," + pubPeriodLabel + "," + accessType
+            + "," + row.getString("counterrelease");
         JsonObject totalItem = totalItems.get(itemKey);
         JsonArray accessCountsByPeriods;
         if (totalItem != null) {

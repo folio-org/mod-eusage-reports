@@ -22,13 +22,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.okapi.common.XOkapiHeaders;
 
 /**
- * Imports title usage from COUNTER 4/5 reports and matches titles to knowledge base
+ * Imports title usage from COUNTER 4, 5 and 5.1 reports and matches titles to knowledge base
  * records using their identifiers.
  */
 public class CounterReports {
@@ -67,130 +66,108 @@ public class CounterReports {
     }
     routingContext = ctx;
     db = EusageDb.instance(vertx, ctx);
-    return populateCounterReportTitles(id, providerId,0);
+    String filter = "";
+    if (id != null) {
+      filter = "&query=id%3D%3D" + UUID.fromString(id);
+    } else if (providerId != null) {
+      filter = "&query=providerId%3D%3D" + UUID.fromString(providerId);
+    }
+    return importPage(filter, id, 0);
   }
 
-  /**
-   * Stream a single COUNTER report by ID or page through the selected provider's reports,
-   * including all providers when no filter is supplied. Wait for the page's writes before fetching
-   * the next page.
-   */
-  private Future<Boolean> populateCounterReportTitles(String id, String providerId, int offset) {
-
-    Promise<Void> promise = Promise.promise();
-    String parms = "";
-    if (providerId != null) {
-      parms = "&query=providerId%3D%3D" + providerId;
+  private record ReportMetadata(UUID id, UUID providerId, String release) {
+    ReportMetadata(JsonObject row) {
+      this(UUID.fromString(row.getString("id")), UUID.fromString(row.getString("providerId")),
+          row.getString("release"));
     }
-    final int limit = 1;
-    final String uri = "/counter-reports" + (id != null ? "/" + id
-        : "?limit=" + limit + "&offset=" + offset + parms);
+  }
+
+  /** Fetch a bounded page of metadata and stream its reports one at a time. */
+  private Future<Boolean> importPage(String filter, String id, int offset) {
+    String uri = "/counter-reports?tiny=true&limit=" + (id == null ? 100 : 1)
+        + "&offset=" + offset + filter;
+    return api.getRequestSend(routingContext, uri, 404).compose(response -> {
+      if (response.statusCode() == 404) {
+        return Future.succeededFuture(false);
+      }
+      JsonObject page = response.bodyAsJsonObject();
+      JsonArray reports = page.getJsonArray("counterReports");
+      if (reports.isEmpty()) {
+        return Future.succeededFuture(id == null);
+      }
+      Future<Boolean> result = Future.succeededFuture(true);
+      for (int i = 0; i < reports.size(); i++) {
+        ReportMetadata metadata = new ReportMetadata(reports.getJsonObject(i));
+        if (id != null && !metadata.id().equals(UUID.fromString(id))) {
+          return Future.failedFuture("Unexpected COUNTER report ID " + metadata.id());
+        }
+        result = result.compose(found -> found ? streamReport(metadata)
+            : Future.succeededFuture(false));
+      }
+      int next = offset + reports.size();
+      if (id == null && next < page.getInteger("totalRecords")) {
+        return result.compose(found -> found ? importPage(filter, null, next)
+            : Future.succeededFuture(false));
+      }
+      return result;
+    });
+  }
+
+  /** The tiny response supplies all routing metadata, regardless of full report field order. */
+  private Future<Boolean> streamReport(ReportMetadata metadata) {
+    if (metadata.release() == null) {
+      return Future.failedFuture("Missing COUNTER release for " + metadata.id());
+    }
+    if (!List.of("4", "5", "5.1").contains(metadata.release())) {
+      log.error("Unsupported COUNTER release [{}]", metadata.release());
+      return Future.succeededFuture(true);
+    }
+    String uri = "/counter-reports/" + metadata.id();
     JsonParser parser = JsonParser.newParser();
-    List<Future<Void>> futures = new ArrayList<>();
-    AtomicInteger pathSize = new AtomicInteger(id != null ? 1 : 0);
-    AtomicInteger totalRecords = new AtomicInteger(0);
-    return db.getOrMakeConnection().compose(na -> {
-      populateCounterReportHandle(parser, futures, pathSize, totalRecords);
-      parser.exceptionHandler(x -> {
-        log.error("GET {} returned bad JSON: {}", uri, x.getMessage(), x);
-        promise.tryFail("GET " + uri + " returned bad JSON: " + x.getMessage());
-      });
-      parser.endHandler(e ->
-          Future.join(futures)
-              .onComplete(x -> promise.handle(x.mapEmpty()))
-      );
-      return api.getRequest(routingContext, uri)
-          .as(BodyCodec.jsonStream(parser))
-          .send()
-          .compose(res -> {
-            if (res.statusCode() == 404) {
-              return Future.succeededFuture(false);
-            }
-            if (res.statusCode() != 200) {
-              return Future.failedFuture("GET " + uri + " returned status code "
-                  + res.statusCode());
-            }
-            return promise.future().map(true);
-          });
-    })
-    .eventually(() -> Future.join(futures).eventually(db::closeConnection))
-    .compose(res -> {
-      if (offset + limit >= totalRecords.get()) {
-        return Future.succeededFuture(res);
-      }
-      return populateCounterReportTitles(id, providerId, offset + limit);
-    });
-  }
-
-  /**
-   * Configure the streaming parser to track report and provider IDs, schedule removal of previous
-   * usage and collect pending writes for each report item.
-   */
-  private void populateCounterReportHandle(JsonParser parser,
-      List<Future<Void>> futures, AtomicInteger pathSize,
-      AtomicInteger totalRecords) {
-    AtomicBoolean objectMode = new AtomicBoolean(false);
-    JsonObject counterReportItem = new JsonObject();
+    Promise<Void> parsed = Promise.promise();
+    List<Future<Void>> writes = new ArrayList<>();
+    AtomicBoolean readingItems = new AtomicBoolean();
     parser.handler(event -> {
-      log.debug("event type={}", () -> event.type().name());
-      JsonEventType type = event.type();
-      if (JsonEventType.END_OBJECT.equals(type)) {
-        pathSize.decrementAndGet();
-        objectMode.set(false);
+      String field = event.fieldName();
+      if (event.type() == JsonEventType.START_ARRAY
+          // R4: reportItems, R5, R5.1: Report_Items
+          && ("reportItems".equals(field) || "Report_Items".equals(field))) {
+        if (writes.isEmpty()) {
+          writes.add(clearUsageReport(db, metadata.id()));
+        }
+        readingItems.set(true);
+        parser.objectValueMode();
+      } else if (readingItems.get() && event.type() == JsonEventType.END_ARRAY) {
+        readingItems.set(false);
         parser.objectEventMode();
-      }
-      if (JsonEventType.START_OBJECT.equals(type)) {
-        pathSize.incrementAndGet();
-      }
-      if (objectMode.get() && event.isObject()) {
-        counterReportItem.put("reportItem", event.objectValue());
-        log.info("counter item {}", counterReportItem::encodePrettily);
-        futures.add(handleReport(counterReportItem));
-      } else {
-        String f = event.fieldName();
-        log.debug("Field = {} pathSize={}", f, pathSize.get());
-        if (pathSize.get() == 1 && "totalRecords".equals(f)) {
-          totalRecords.set(event.integerValue());
-        }
-        if (pathSize.get() == 2) { // if inside each top-level of each report
-          if ("id".equals(f)) {
-            counterReportItem.put("id", event.stringValue());
-            futures.add(
-                clearUsageReport(db, UUID.fromString(counterReportItem.getString("id")))
-            );
-          }
-          if ("providerId".equals(f) || "release".equals(f)) {
-            counterReportItem.put(f, event.stringValue());
-          }
-        }
-        if ("reportItems".equals(f) || "Report_Items".equals(f)) {
-          objectMode.set(true);
-          parser.objectValueMode();
-        }
+      } else if (readingItems.get() && event.isObject()) {
+        writes.add(handleReport(metadata, event.objectValue()));
       }
     });
+    parser.exceptionHandler(x -> parsed.tryFail("GET " + uri + " returned bad JSON: "
+        + x.getMessage()));
+    parser.endHandler(e -> parsed.tryComplete());
+    return db.getOrMakeConnection().compose(connection ->
+        api.getRequest(routingContext, uri).as(BodyCodec.jsonStream(parser)).send()
+            .compose(response -> {
+              if (response.statusCode() == 404) {
+                return Future.succeededFuture(false);
+              }
+              if (response.statusCode() != 200) {
+                return Future.failedFuture("GET " + uri + " returned status code "
+                    + response.statusCode());
+              }
+              return parsed.future().compose(v -> Future.join(writes)).map(true);
+            }))
+        .eventually(() -> Future.join(writes).eventually(db::closeConnection));
   }
 
-  /**
-   * Process a single COUNTER report item form the reportItems (R4) or Report_Items (R5) array.
-   * Resolve its local title entry and store the associated usage observation.
-   */
-  private Future<Void> handleReport(JsonObject counterReportItem) {
-
-    final UUID counterReportId = UUID.fromString(counterReportItem.getString("id"));
-    final UUID providerId = UUID.fromString(counterReportItem.getString("providerId"));
-    final String version = counterReportItem.getString("release");
-    List<CounterUsage> usages;
-    if ("4".equals(version) || "5".equals(version)) {
-      usages = CounterReport45Parser.parseUsage(counterReportItem.getString("release"),
-          counterReportItem.getJsonObject("reportItem"));
-    } else if ("5.1".equals(version)) {
-      log.error("COUNTER version 5.1 is not yet supported by this module.");
-      return Future.succeededFuture();
-    } else {
-      log.error("Unsupported COUNTER version [{}]", version);
-      return Future.succeededFuture();
-    }
+  /** Resolve a title and store the associated usage observations. */
+  private Future<Void> handleReport(ReportMetadata metadata, JsonObject item) {
+    String release = metadata.release();
+    List<CounterUsage> usages = "5.1".equals(release)
+        ? CounterReport51Parser.parseUsage(release, item)
+        : CounterReport45Parser.parseUsage(release, item);
 
     if (usages == null || usages.isEmpty()) {
       return Future.succeededFuture();
@@ -202,8 +179,8 @@ public class CounterReports {
         for (CounterUsage usage : usages) {
           log.info("handleReport release={} title={} match={}",
               usage.release(), usage.title(), usage.onlineIssn());
-          inserts.add(persistUsageReport(titleEntryId, counterReportId,
-              providerId, usage));
+          inserts.add(persistUsageReport(titleEntryId, metadata.id(),
+              metadata.providerId(), usage));
         }
         return Future.join(inserts).mapEmpty();
       });
@@ -237,7 +214,8 @@ public class CounterReports {
             counterReportId, usage.title(), providerId,
             usage.publicationDate(), usage.usageDateRange(),
             usage.uniqueItemRequests(), usage.totalItemRequests(),
-            "OA_Gold".equals(usage.accessType()), usage.release(),
+            "OA_Gold".equals(usage.accessType()) || "Open".equals(usage.accessType()),
+            usage.release(),
             usage.accessType(), usage.accessMethod(), usage.dataType()))
         .mapEmpty();
   }

@@ -116,9 +116,8 @@ paths:
       - $ref: "#/components/parameters/query"
     get:
       description: |
-        Get COUNTER usage observations by title. Each observation includes only
-        the optional COUNTER metadata fields that have a stored value.
-        The current importer leaves these fields unset.
+        Get COUNTER usage observations by title. The CQL query parameter supports
+        `id`, `counterReportId` and `cql.allRecords`.
       operationId: getTitleData
       responses:
         "200":
@@ -936,6 +935,9 @@ components:
         accessType:
           type: string
           description: "Counter report access type like controlled or OA_Gold"
+        counterRelease:
+          type: string
+          description: COUNTER release of the source report
         metricType:
           type: string
           enum:
@@ -1025,6 +1027,9 @@ components:
         title:
           type: string
           description: "Title if the item"
+        counterRelease:
+          type: string
+          description: Comma-separated COUNTER releases contributing to this cost row
         derivedTitle:
           type: boolean
           description: "Indicate whether the resource is derived from an agreement line"

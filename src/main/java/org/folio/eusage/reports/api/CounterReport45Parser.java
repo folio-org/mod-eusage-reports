@@ -69,6 +69,9 @@ final class CounterReport45Parser {
     JsonArray itemIdentifiers = reportItem.getJsonArray(altKey(reportItem,
         "itemIdentifier", "Item_ID"));
     JsonObject ret = new JsonObject();
+    if (itemIdentifiers == null) {
+      return ret;
+    }
     for (int k = 0; k < itemIdentifiers.size(); k++) {
       JsonObject itemIdentifier = itemIdentifiers.getJsonObject(k);
       if (itemIdentifier != null) {

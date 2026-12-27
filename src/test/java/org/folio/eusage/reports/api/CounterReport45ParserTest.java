@@ -9,6 +9,26 @@ import org.junit.Test;
 public class CounterReport45ParserTest {
 
   @Test
+  public void parseRelease5WithoutItemId() {
+    JsonObject item = new JsonObject("""
+        {
+          "Title": "Aequationes Mathematicae", "YOP": "2018",
+          "Access_Type": "Controlled", "Access_Method": "Regular", "Data_Type": "Journal",
+          "Performance": [{
+            "Period": {"Begin_Date":"2024-01-01","End_Date":"2024-01-31"},
+            "Instance": [{"Metric_Type":"Total_Item_Investigations","Count":1},
+                         {"Metric_Type":"Unique_Item_Investigations","Count":1},
+                         {"Metric_Type":"Total_Item_Requests","Count":1},
+                         {"Metric_Type":"Unique_Item_Requests","Count":1}]
+          }]
+        }
+        """);
+    Assert.assertEquals(List.of(new CounterUsage("5", "Aequationes Mathematicae",
+        null, null, null, null, LocalDate.of(2018, 1, 1), "[2024-01-01,2024-01-31]",
+        "Controlled", "Regular", "Journal", 1, 1)), CounterReport45Parser.parseUsage("5", item));
+  }
+
+  @Test
   public void parseRelease5() {
     JsonObject item = new JsonObject("""
         {

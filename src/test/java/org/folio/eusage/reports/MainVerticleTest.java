@@ -14,7 +14,9 @@ import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.okapi.common.XOkapiHeaders;
@@ -50,7 +52,10 @@ public class MainVerticleTest {
   static final String otherKbTitleISSN = "1000-2000";
   static final String noMatchKbTitleISSN = "1001-1002";
   static final String noMatchKbTitleISSNstrip = "10011002";
+  private static final Map<UUID, JsonObject> listedReports = new ConcurrentHashMap<>();
   static final UUID goodCounterReportId = UUID.randomUUID();
+  static final UUID missingReleaseId = UUID.randomUUID();
+  static final UUID counterReport51Id = UUID.randomUUID();
   static final UUID otherCounterReportId = UUID.randomUUID();
   static final UUID badJsonCounterReportId = UUID.randomUUID();
   static final UUID badStatusCounterReportId = UUID.randomUUID();
@@ -179,6 +184,27 @@ public class MainVerticleTest {
         .put("Report_Items", items));
   }
 
+  private static JsonObject getCounterReport51Mock() {
+    JsonObject report = new JsonObject("""
+        {
+          "Report_Header": {"Report_ID":"TR", "Release":"5.1"},
+          "Report_Items": [{
+            "Title":"The other journal", "Data_Type":"Journal",
+            "Item_ID":{"Online_ISSN":"%s"},
+            "Attribute_Performance":[
+              {"YOP":2023, "Access_Type":"Controlled", "Access_Method":"Regular",
+               "Performance":{"Total_Item_Requests":{"2025-01":12,"2025-02":7},
+                              "Unique_Item_Requests":{"2025-01":8}}},
+              {"YOP":"0001", "Access_Type":"Open", "Access_Method":"TDM",
+               "Performance":{"Total_Item_Requests":{"2025-01":5},
+                              "Unique_Item_Requests":{"2025-01":3}}}
+            ]
+          }]
+        }
+        """.formatted(otherKbTitleISSN));
+    return counterReport(counterReport51Id, "5.1", "TR", report).put("yearMonth", "2025-01");
+  }
+
   private static JsonArray performance5(int total, int unique) {
     return new JsonArray().add(new JsonObject()
         .put("Period", new JsonObject()
@@ -200,6 +226,7 @@ public class MainVerticleTest {
         ? getCounterReport5Mock(UUID.randomUUID(), offset + 1)
         : getCounterReport4Mock(UUID.randomUUID(), offset + 1);
     if (Boolean.parseBoolean(ctx.request().getParam("tiny"))) {
+      listedReports.put(UUID.fromString(counterReport.getString("id")), counterReport.copy());
       counterReport.remove("report");
     }
     ctx.response().write(lead + counterReport.encode())
@@ -209,10 +236,33 @@ public class MainVerticleTest {
   static void getCounterReports(RoutingContext ctx) {
     ctx.response().setChunked(true);
     ctx.response().putHeader("Content-Type", "application/json");
+    String filter = ctx.request().getParam("query");
+    if (filter != null && filter.startsWith("id==")) {
+      UUID id = UUID.fromString(filter.substring(4));
+      JsonArray matches = new JsonArray();
+      if (List.of(goodCounterReportId, otherCounterReportId, counterReport51Id,
+          badStatusCounterReportId, badJsonCounterReportId, missingReleaseId).contains(id)) {
+        JsonObject metadata = counterReport(id, id.equals(counterReport51Id) ? "5.1" : "5",
+            "TR", null);
+        metadata.remove("report");
+        if (id.equals(missingReleaseId)) {
+          metadata.remove("release");
+        }
+        matches.add(metadata);
+      }
+      if (!"true".equals(ctx.request().getParam("tiny"))) {
+        ctx.response().setStatusCode(400).end();
+        return;
+      }
+      ctx.response().end(new JsonObject().put("counterReports", matches)
+          .put("totalRecords", matches.size()).encode());
+      return;
+    }
     ctx.response().write("{ \"counterReports\": [ ")
         .onComplete(x -> {
           String limit = ctx.request().getParam("limit");
           String offset = ctx.request().getParam("offset");
+          // Exercise pagination even when the importer requests a larger page.
           int total = 5;
           String query = ctx.request().getParam("query");
           if (query != null) {
@@ -222,18 +272,29 @@ public class MainVerticleTest {
             }
           }
           writeNextCounterReport(ctx, offset == null ? 0 : Integer.parseInt(offset),
-              limit == null ? 10 : Integer.parseInt(limit), total, true);
+              limit == null ? 10 : Math.min(2, Integer.parseInt(limit)), total, true);
         });
+  }
+
+  private static JsonObject reportBodyFirst(JsonObject record) {
+    return new JsonObject().put("report", record.getJsonObject("report")).mergeIn(record);
   }
 
   static void getCounterReport(RoutingContext ctx) {
     String path = ctx.request().path();
     int offset = path.lastIndexOf('/');
     UUID id = UUID.fromString(path.substring(offset + 1));
-    if (id.equals(goodCounterReportId)) {
+    JsonObject listed = listedReports.get(id);
+    if (listed != null) {
+      ctx.response().putHeader("Content-Type", "application/json");
+      ctx.response().end(reportBodyFirst(listed).encode());
+    } else if (id.equals(goodCounterReportId)) {
       ctx.response().setChunked(true);
       ctx.response().putHeader("Content-Type", "application/json");
       ctx.response().end(getCounterReport5Mock(id, 0).encode());
+    } else if (id.equals(counterReport51Id)) {
+      ctx.response().putHeader("Content-Type", "application/json");
+      ctx.response().end(reportBodyFirst(getCounterReport51Mock()).encode());
     } else if (id.equals(otherCounterReportId)) {
         ctx.response().setChunked(true);
         ctx.response().putHeader("Content-Type", "application/json");
@@ -706,6 +767,10 @@ public class MainVerticleTest {
       JsonObject metadata = reports.getJsonObject(i);
       context.assertFalse(metadata.containsKey("report"));
       context.assertNotNull(metadata.getString("id"));
+      RestAssured.get("http://localhost:" + MOCK_PORT + "/counter-reports/"
+          + metadata.getString("id")).then().statusCode(200)
+          .body("release", is(metadata.getString("release")))
+          .body("report", Matchers.notNullValue());
       context.assertEquals(usageProviderId.toString(), metadata.getString("providerId"));
       context.assertEquals("2021-01", metadata.getString("yearMonth"));
       context.assertEquals(i == 0 ? "5" : "4", metadata.getString("release"));
@@ -1022,6 +1087,87 @@ public class MainVerticleTest {
     context.assertEquals(noUndef, facetValues.getJsonObject(1).getInteger("count"));
     context.assertEquals("ignored", facetValues.getJsonObject(2).getString("value"));
     context.assertEquals(noIgnored, facetValues.getJsonObject(2).getInteger("count"));
+  }
+
+  private void importCounter51(String tenant) {
+    RestAssured.given()
+        .header(XOkapiHeaders.TENANT, tenant)
+        .header(XOkapiHeaders.URL, "http://localhost:" + MOCK_PORT)
+        .contentType("application/json")
+        .body(new JsonObject().put("counterReportId", counterReport51Id.toString()).encode())
+        .post("/eusage-reports/report-titles/from-counter")
+        .then().statusCode(200);
+  }
+
+  private JsonArray counter51Data(String tenant) {
+    String response = RestAssured.given()
+        .header(XOkapiHeaders.TENANT, tenant)
+        .get("/eusage-reports/title-data?query=counterReportId==" + counterReport51Id)
+        .then().statusCode(200).extract().asString();
+    return new JsonObject(response).getJsonArray("data");
+  }
+
+  @Test
+  public void testMissingTinyRelease() {
+    RestAssured.given()
+        .header(XOkapiHeaders.TENANT, "missingrelease")
+        .header(XOkapiHeaders.URL, "http://localhost:" + MOCK_PORT)
+        .contentType("application/json")
+        .body(new JsonObject().put("counterReportId", missingReleaseId.toString()).encode())
+        .post("/eusage-reports/report-titles/from-counter")
+        .then().statusCode(400)
+        .body(containsString("Missing COUNTER release for " + missingReleaseId));
+  }
+
+  @Test
+  public void testCounter51Import(TestContext context) {
+    String tenant = "counter51";
+    tenantOp(context, tenant, new JsonObject().put("module_to", "mod-eusage-reports-1.0.0"), null);
+    importCounter51(tenant);
+    String titleId = RestAssured.given()
+        .header(XOkapiHeaders.TENANT, tenant)
+        .get("/eusage-reports/report-titles?counterReportId=" + counterReport51Id)
+        .then().statusCode(200)
+        .body("titles.size()", is(1))
+        .body("titles[0].kbTitleId", is(otherKbTitleId.toString()))
+        .extract().path("titles[0].id");
+
+    JsonArray rows = counter51Data(tenant);
+    context.assertEquals(3, rows.size());
+    JsonObject observations = new JsonObject();
+    for (int i = 0; i < rows.size(); i++) {
+      JsonObject row = rows.getJsonObject(i);
+      context.assertEquals(titleId, row.getString("titleEntryId"));
+      context.assertEquals("5.1", row.getString("counterRelease"));
+      context.assertEquals("Journal", row.getString("dataType"));
+      boolean open = "Open".equals(row.getString("accessType"));
+      context.assertEquals(open, row.getBoolean("openAccess"));
+      context.assertEquals(open ? "TDM" : "Regular", row.getString("accessMethod"));
+      context.assertEquals(open ? null : "2023-01-01", row.getString("publicationDate"));
+      observations.put(row.getString("accessType") + row.getString("usageDateRange"),
+          List.of(row.getInteger("totalAccessCount"), row.getInteger("uniqueAccessCount")));
+    }
+    context.assertEquals(new JsonObject("""
+        {"Controlled[2025-01-01,2025-02-01)":[12,8],
+         "Controlled[2025-02-01,2025-03-01)":[7,0],
+         "Open[2025-01-01,2025-02-01)":[5,3]}
+        """), observations);
+  }
+
+  @Test
+  public void testCounter51Reimport(TestContext context) {
+    String tenant = "reimport51";
+    tenantOp(context, tenant, new JsonObject().put("module_to", "mod-eusage-reports-1.0.0"), null);
+    importCounter51(tenant);
+    JsonArray original = counter51Data(tenant);
+    context.assertEquals(3, original.size());
+    importCounter51(tenant);
+    JsonArray updated = counter51Data(tenant);
+    context.assertEquals(3, updated.size());
+    for (int i = 0; i < updated.size(); i++) {
+      context.assertEquals(original.getJsonObject(0).getString("titleEntryId"),
+          updated.getJsonObject(i).getString("titleEntryId"));
+    }
   }
 
   @Test
