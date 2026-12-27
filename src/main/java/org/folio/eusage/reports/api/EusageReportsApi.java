@@ -68,7 +68,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
           RouterBuilder routerBuilder = RouterBuilder.create(vertx, contract);
           final UsageReports reports = new UsageReports();
           addNoValidate(routerBuilder, "getReportTitles", ctx -> getMatchingEntries(vertx, ctx));
-          add(routerBuilder, "postReportTitles", ctx -> postMatchingEntries(vertx, ctx));
+          add(routerBuilder, "postReportTitles", ctx -> postMatchEntries(vertx, ctx));
           add(routerBuilder, "getReportPackages", ctx -> getPackageMemberships(vertx, ctx));
           add(routerBuilder, "postFromCounter", ctx -> postFromCounter(vertx, ctx));
           add(routerBuilder, "getTitleData", ctx -> getTitleUsageData(vertx, ctx));
@@ -415,7 +415,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * flag defaults to {@code true} so subsequent COUNTER imports preserve the user's decision,
    * including a decision to leave a title unmatched.
    */
-  Future<Void> postMatchingEntries(Vertx vertx, RoutingContext ctx) {
+  Future<Void> postMatchEntries(Vertx vertx, RoutingContext ctx) {
     ValidatedRequest request = ctx.get(RouterBuilder.KEY_META_DATA_VALIDATED_REQUEST);
     return EusageDb.instanceConnect(vertx, ctx)
         .compose(cdb -> {

@@ -179,8 +179,8 @@ public class AgreementLinesWithCosts {
    * Ensure an entitled title has a local entry and publication type so it can appear in reports
    * even before any matching usage arrives.
    */
-  Future<Void> upsertMatchingEntries(EusageDb euDb,
-                                     UUID kbTitleId, RoutingContext ctx) {
+  Future<Void> upsertMatchEntries(EusageDb euDb,
+                                  UUID kbTitleId, RoutingContext ctx) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture();
@@ -227,7 +227,7 @@ public class AgreementLinesWithCosts {
               "DELETE FROM " + db.packageMembershipTable()
               + " WHERE kbPackageId = $1").execute(Tuple.of(kbPackageId)).mapEmpty();
           for (UUID kbTitleId : list) {
-            future = future.compose(x -> upsertMatchingEntries(db, kbTitleId, ctx));
+            future = future.compose(x -> upsertMatchEntries(db, kbTitleId, ctx));
             future = future.compose(x ->
                 db.connection().preparedQuery("INSERT INTO " + db.packageMembershipTable()
                         + "(kbPackageId, kbPackageName, kbTitleId)"
@@ -266,7 +266,7 @@ public class AgreementLinesWithCosts {
           ? UUID.fromString(resourceObject.getString("id")) : null;
       String kbPackageName = titleInstance == null
           ? resourceObject.getString("name") : null;
-      Future<Void> future = upsertMatchingEntries(euDb, kbTitleId, ctx);
+      Future<Void> future = upsertMatchEntries(euDb, kbTitleId, ctx);
       if (kbPackageId != null) {
         future = future.compose(x -> recreatePackageMemberships(euDb, kbPackageId,
             kbPackageName, ctx));
