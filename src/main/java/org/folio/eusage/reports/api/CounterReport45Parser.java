@@ -36,7 +36,8 @@ final class CounterReport45Parser {
         identifiers.getString("onlineISSN"), identifiers.getString("ISBN"),
         identifiers.getString("DOI"),
         pubdate, getUsageDate(reportItem), reportItem.getString("Access_Type"),
-        reportItem.getString("Access_Method"), reportItem.getString("Data_Type"),
+        reportItem.getString("Access_Method"),
+        reportItem.getString(altKey(reportItem, "itemDataType", "Data_Type")),
         getTotalCount(reportItem, "Total_Item_Requests"),
         getTotalCount(reportItem, "Unique_Item_Requests")));
     return usages;

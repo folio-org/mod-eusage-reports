@@ -66,6 +66,19 @@ public class CounterReport45ParserTest {
   }
 
   @Test
+  public void parseRelease4WithItemDataType() {
+    JsonObject item = new JsonObject("""
+        {
+          "itemName": "Example title",
+          "itemDataType": "BOOK",
+          "itemIdentifier": [],
+          "itemPerformance": []
+        }
+        """);
+    Assert.assertEquals("BOOK", CounterReport45Parser.parseUsage("4", item).get(0).dataType());
+  }
+
+  @Test
   public void skipUntitledItem() {
     Assert.assertNull(CounterReport45Parser.parseUsage(null, new JsonObject()));
   }
