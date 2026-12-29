@@ -108,13 +108,14 @@ final class CounterReport45Parser {
     for (int i = 0; i < itemPerformances.size(); i++) {
       JsonObject itemPerformance = itemPerformances.getJsonObject(i);
       if (itemPerformance != null) {
-        JsonArray instances = itemPerformance.getJsonArray(altKey(itemPerformance,
-            "instance", "Instance"));
+        JsonArray instances = itemPerformance.getJsonArray(
+            altKey(itemPerformance, "instance", "Instance"));
         for (int j = 0; j < instances.size(); j++) {
           JsonObject instance = instances.getJsonObject(j);
           if (instance != null) {
-            String foundType = instance.getString("Metric_Type");
-            if (type.equals(foundType)) {
+            String foundType = instance.getString(altKey(instance, "metricType", "Metric_Type"));
+            if (type.equals(foundType)
+                || ("Total_Item_Requests".equals(type) && "FT_TOTAL".equals(foundType))) {
               count += instance.getInteger(altKey(instance, "count", "Count"));
             }
           }

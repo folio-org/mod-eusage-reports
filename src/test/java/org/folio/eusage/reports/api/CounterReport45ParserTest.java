@@ -56,7 +56,11 @@ public class CounterReport45ParserTest {
           "itemIdentifier": [{"type":"ISBN","value":"9780123456789"}],
           "itemPerformance": [{
             "period": {"begin":"2018-01-01","end":"2018-01-31"},
-            "instance": [{"Metric_Type":"Total_Item_Requests","count":4}]
+            "instance": [
+              {"metricType":"FT_TOTAL","count":4},
+              {"metricType":"FT_HTML","count":3},
+              {"metricType":"FT_PDF","count":1}
+            ]
           }]
         }
         """);
