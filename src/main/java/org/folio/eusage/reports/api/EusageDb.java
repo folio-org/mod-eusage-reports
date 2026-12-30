@@ -44,19 +44,19 @@ public class EusageDb {
     return instanceConnect(vertx, TenantUtil.tenant(context));
   }
 
-  public String titleEntriesTable() {
+  public String matchingTable() {
     return pool.getSchema() + ".title_entries";
   }
 
-  public String packageEntriesTable() {
+  public String packageMembershipTable() {
     return pool.getSchema() + ".package_entries";
   }
 
-  public String titleDataTable() {
+  public String usageTable() {
     return pool.getSchema() + ".title_data";
   }
 
-  public String agreementEntriesTable() {
+  public String subscriptionCostsTable() {
     return pool.getSchema() + ".agreement_entries";
   }
 
@@ -133,7 +133,7 @@ public class EusageDb {
   public Future<Void> initialise() {
     return pool.execute(List.of(
         "SET search_path TO " + pool.getSchema(),
-        "CREATE TABLE IF NOT EXISTS " + titleEntriesTable() + " ( "
+        "CREATE TABLE IF NOT EXISTS " + matchingTable() + " ( "
             + "id UUID PRIMARY KEY, "
             + "counterReportTitle text UNIQUE, "
             + "kbTitleName text, "
@@ -146,25 +146,25 @@ public class EusageDb {
             + "publicationType text"
             + ")",
         "CREATE INDEX IF NOT EXISTS title_entries_kbTitleId ON "
-            + titleEntriesTable() + " USING btree(kbTitleId)",
+            + matchingTable() + " USING btree(kbTitleId)",
         "CREATE INDEX IF NOT EXISTS title_entries_counterReportTitle ON "
-            + titleEntriesTable() + " USING btree(counterReportTitle)",
+            + matchingTable() + " USING btree(counterReportTitle)",
         "CREATE INDEX IF NOT EXISTS title_entries_counterReportTitle_ft ON "
-            + titleEntriesTable() + " USING GIN(to_tsvector('simple', counterReportTitle))",
+            + matchingTable() + " USING GIN(to_tsvector('simple', counterReportTitle))",
         "CREATE INDEX IF NOT EXISTS title_entries_kbTitleName ON "
-            + titleEntriesTable() + " USING btree(kbTitleName)",
-        "CREATE TABLE IF NOT EXISTS " + packageEntriesTable() + " ( "
+            + matchingTable() + " USING btree(kbTitleName)",
+        "CREATE TABLE IF NOT EXISTS " + packageMembershipTable() + " ( "
             + "kbPackageId UUID, "
             + "kbPackageName text, "
             + "kbTitleId UUID "
             + ")",
         "CREATE INDEX IF NOT EXISTS package_entries_kbTitleId ON "
-            + packageEntriesTable() + " USING btree(kbTitleId)",
+            + packageMembershipTable() + " USING btree(kbTitleId)",
         "CREATE INDEX IF NOT EXISTS package_entries_kbPackageId ON "
-            + packageEntriesTable() + " USING btree(kbPackageId)",
+            + packageMembershipTable() + " USING btree(kbPackageId)",
         "CREATE INDEX IF NOT EXISTS package_entries_kbPackageName_ft ON "
-            + packageEntriesTable() + " USING GIN(to_tsvector('simple', kbPackageName))",
-        "CREATE TABLE IF NOT EXISTS " + titleDataTable() + " ( "
+            + packageMembershipTable() + " USING GIN(to_tsvector('simple', kbPackageName))",
+        "CREATE TABLE IF NOT EXISTS " + usageTable() + " ( "
             + "id UUID PRIMARY KEY, "
             + "titleEntryId UUID, "
             + "counterReportId UUID, "
@@ -176,13 +176,18 @@ public class EusageDb {
             + "totalAccessCount integer, "
             + "openAccess boolean NOT NULL"
             + ")",
+        "ALTER TABLE " + usageTable()
+            + " ADD COLUMN IF NOT EXISTS counterRelease text,"
+            + " ADD COLUMN IF NOT EXISTS accessType text,"
+            + " ADD COLUMN IF NOT EXISTS accessMethod text,"
+            + " ADD COLUMN IF NOT EXISTS dataType text",
         "CREATE INDEX IF NOT EXISTS title_data_entries_titleEntryId ON "
-            + titleDataTable() + " USING btree(titleEntryId)",
+            + usageTable() + " USING btree(titleEntryId)",
         "CREATE INDEX IF NOT EXISTS title_data_entries_counterReportId ON "
-            + titleDataTable() + " USING btree(counterReportId)",
+            + usageTable() + " USING btree(counterReportId)",
         "CREATE INDEX IF NOT EXISTS title_data_entries_providerId ON "
-            + titleDataTable() + " USING btree(providerId)",
-        "CREATE TABLE IF NOT EXISTS " + agreementEntriesTable() + " ( "
+            + usageTable() + " USING btree(providerId)",
+        "CREATE TABLE IF NOT EXISTS " + subscriptionCostsTable() + " ( "
             + "id UUID PRIMARY KEY, "
             + "kbTitleId UUID, "
             + "kbPackageId UUID, "
@@ -200,11 +205,11 @@ public class EusageDb {
             + "poLineNumber text"
             + ")",
         "CREATE INDEX IF NOT EXISTS agreement_entries_agreementId ON "
-            + agreementEntriesTable() + " USING btree(agreementId)",
+            + subscriptionCostsTable() + " USING btree(agreementId)",
         "CREATE INDEX IF NOT EXISTS agreement_entries_kbTitleId ON "
-            + agreementEntriesTable() + " USING btree(kbTitleId)",
+            + subscriptionCostsTable() + " USING btree(kbTitleId)",
         "CREATE INDEX IF NOT EXISTS agreement_entries_kbPackageId ON "
-            + agreementEntriesTable() + " USING btree(kbPackageId)",
+            + subscriptionCostsTable() + " USING btree(kbPackageId)",
         "CREATE TABLE IF NOT EXISTS " + statusTable() + " ( "
             + "id UUID PRIMARY KEY, "
             + "status json"
@@ -242,7 +247,7 @@ public class EusageDb {
             + "                invoicenumber,\n"
             + "                invoicedcost,\n"
             + "                encumberedcost\n"
-            + "      FROM " + agreementEntriesTable() + ")\n"
+            + "      FROM " + subscriptionCostsTable() + ")\n"
             + "GROUP BY kbtitleid,\n"
             + "         kbpackageid,\n"
             + "         type,\n"

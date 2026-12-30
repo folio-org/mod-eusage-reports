@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.apache.logging.log4j.LogManager;
@@ -25,13 +26,13 @@ import org.apache.logging.log4j.Logger;
  * Imports agreement lines into the reporting database, linking titles and packages
  * to purchase orders, invoices, and fiscal years.
  */
-public class AgreementLines {
+public class AgreementLinesWithCosts {
 
   EusageReportsApi api;
-  private static final Logger log = LogManager.getLogger(AgreementLines.class);
+  private static final Logger log = LogManager.getLogger(AgreementLinesWithCosts.class);
 
 
-  public AgreementLines(EusageReportsApi api) {
+  public AgreementLinesWithCosts(EusageReportsApi api) {
     this.api = api;
   }
 
@@ -65,10 +66,10 @@ public class AgreementLines {
                             Future<Void> future = Future.succeededFuture();
                             for (int i = 0; i < items.size(); i++) {
                               JsonObject agreementLine = items.getJsonObject(i);
-                              future = future.compose(v ->
+                              future = future.compose(na ->
                                   populateAgreementLine(euDb, agreementLine, agreementId, ctx));
                             }
-                            return future.compose(x -> tx.commit()).map(items.size());
+                            return future.compose(na -> tx.commit()).map(items.size());
                           })))
                           .eventually(euDb::closeConnection)
                           .eventually(() -> populateStatus(euDb, agreementId, false));
@@ -104,7 +105,7 @@ public class AgreementLines {
    * entitlements and orders.
    */
   static Future<Void> clearAgreement(EusageDb euDb, UUID agreementId) {
-    return euDb.connection().preparedQuery("DELETE FROM " + euDb.agreementEntriesTable()
+    return euDb.connection().preparedQuery("DELETE FROM " + euDb.subscriptionCostsTable()
             + " WHERE agreementId = $1")
         .execute(Tuple.of(agreementId))
         .mapEmpty();
@@ -179,13 +180,13 @@ public class AgreementLines {
    * Ensure an entitled title has a local entry and publication type so it can appear in reports
    * even before any matching usage arrives.
    */
-  Future<Void> createTitleFromAgreement(EusageDb euDb,
-                                        UUID kbTitleId, RoutingContext ctx) {
+  Future<Void> upsertMatchEntries(EusageDb euDb,
+                                  UUID kbTitleId, RoutingContext ctx) {
 
     if (kbTitleId == null) {
       return Future.succeededFuture();
     }
-    return euDb.connection().preparedQuery("SELECT * FROM " + euDb.titleEntriesTable()
+    return euDb.connection().preparedQuery("SELECT * FROM " + euDb.matchingTable()
             + " WHERE kbTitleId = $1")
         .execute(Tuple.of(kbTitleId))
         .compose(res -> {
@@ -198,14 +199,14 @@ public class AgreementLines {
             String kbTitleName = erm.getString(1);
             String publicationType = erm.getString(2);
             if (id == null) {
-              return euDb.connection().preparedQuery("INSERT INTO " + euDb.titleEntriesTable()
+              return euDb.connection().preparedQuery("INSERT INTO " + euDb.matchingTable()
                       + "(id, kbTitleName, kbTitleId, kbManualMatch, publicationType)"
                       + " VALUES ($1, $2, $3, $4, $5)")
                   .execute(Tuple.of(UUID.randomUUID(), kbTitleName, kbTitleId, false,
                       publicationType))
                   .mapEmpty();
             } else {
-              return euDb.connection().preparedQuery("UPDATE " + euDb.titleEntriesTable()
+              return euDb.connection().preparedQuery("UPDATE " + euDb.matchingTable()
                       + " SET publicationType = $2 WHERE id = $1")
                   .execute(Tuple.of(id, publicationType))
                   .mapEmpty();
@@ -218,18 +219,18 @@ public class AgreementLines {
    * Replace the local membership of a subscribed package with its current ERM contents and ensure
    * each member has a title entry.
    */
-  Future<Void> createPackageFromAgreement(EusageDb db, UUID kbPackageId,
+  Future<Void> recreatePackageMemberships(EusageDb db, UUID kbPackageId,
                                           String kbPackageName, RoutingContext ctx) {
 
     return ermPackageContentLookup(ctx, kbPackageId)
         .compose(list -> {
           Future<Void> future = db.connection().preparedQuery(
-              "DELETE FROM " + db.packageEntriesTable()
+              "DELETE FROM " + db.packageMembershipTable()
               + " WHERE kbPackageId = $1").execute(Tuple.of(kbPackageId)).mapEmpty();
           for (UUID kbTitleId : list) {
-            future = future.compose(x -> createTitleFromAgreement(db, kbTitleId, ctx));
-            future = future.compose(x ->
-                db.connection().preparedQuery("INSERT INTO " + db.packageEntriesTable()
+            future = future.compose(na -> upsertMatchEntries(db, kbTitleId, ctx));
+            future = future.compose(na ->
+                db.connection().preparedQuery("INSERT INTO " + db.packageMembershipTable()
                         + "(kbPackageId, kbPackageName, kbTitleId)"
                         + "VALUES ($1, $2, $3)")
                     .execute(Tuple.of(kbPackageId, kbPackageName, kbTitleId))
@@ -266,32 +267,32 @@ public class AgreementLines {
           ? UUID.fromString(resourceObject.getString("id")) : null;
       String kbPackageName = titleInstance == null
           ? resourceObject.getString("name") : null;
-      Future<Void> future = createTitleFromAgreement(euDb, kbTitleId, ctx);
+      Future<Void> future = upsertMatchEntries(euDb, kbTitleId, ctx);
       if (kbPackageId != null) {
-        future = future.compose(x -> createPackageFromAgreement(euDb, kbPackageId,
+        future = future.compose(na -> recreatePackageMemberships(euDb, kbPackageId,
             kbPackageName, ctx));
       }
+      AgreementLine line = new AgreementLine(agreementId, agreementLineId, coverageDateRanges,
+          type, kbTitleId, kbPackageId);
       JsonArray poLines = agreementLine.getJsonArray("poLines");
       JsonObject currencyObj = new JsonObject();
       if (poLines.isEmpty()) {
-        return future.compose(x -> insertAgreementLine(euDb, agreementId, agreementLineId,
-            coverageDateRanges, type, kbTitleId, kbPackageId));
+        return future.compose(na -> insertAgreementEntry(euDb, line));
       }
       for (int i = 0; i < poLines.size(); i++) {
         JsonObject poLine = poLines.getJsonObject(i);
-        UUID poLineId = UUID.fromString(poLine.getString("poLineId"));
         future = future
-            .compose(x -> parsePoLine(poLine, ctx))
-            .compose(poResult -> {
+            .compose(na -> calculatePoLineCosts(poLine, ctx))
+            .compose(costs -> {
               String currency = currencyObj.getString("currency");
-              String newCurrency = poResult.getString("currency");
+              String newCurrency = costs.currency();
               if (currency != null && !currency.equals(newCurrency)) {
                 return Future.failedFuture("Mixed currencies (" + currency + ", " + newCurrency
                     + ") in PO lines " + poLine.encodePrettily());
               }
               currencyObj.put("currency", newCurrency);
-              return populateParsedPoLine(euDb, agreementId, agreementLineId,
-                  coverageDateRanges, type, kbTitleId, kbPackageId, poLineId, poResult);
+              return createAgreementEntriesPerInvoiceLine(
+                  euDb, line, costs);
             });
       }
       return future;
@@ -301,21 +302,19 @@ public class AgreementLines {
     }
   }
 
+  private record AgreementLine(UUID agreementId, UUID agreementLineId, String coverageDateRanges,
+      String type, UUID kbTitleId, UUID kbPackageId) {
+  }
+
   /**
    * Store an entitlement with its order details and any invoice, fiscal year and subscription
    * period used to calculate cost per use.
    */
-  private Future<Void> insertAgreementLine(EusageDb db, UUID agreementId,
-      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-      UUID kbPackageId, UUID poLineId, JsonObject poResult, Number invoicedCost,
-      String invoiceNumber, String fiscalYearRange, String subscriptionDateRange) {
-
+  private Future<Void> insertAgreementEntry(EusageDb db, AgreementLine line,
+      SubscriptionCosts costs, SubscriptionPeriod period) {
     UUID id = UUID.randomUUID();
-    String orderType = poResult.getString("orderType");
-    Double encumberedCost = poResult.getDouble("encumberedCost");
-    String poLineNumber = poResult.getString("poLineNumber");
     return db.connection().preparedQuery(
-            "INSERT INTO " + db.agreementEntriesTable()
+            "INSERT INTO " + db.subscriptionCostsTable()
                 + "(id, kbTitleId, kbPackageId, type,"
                 + " agreementId, agreementLineId, poLineId,"
                 + " encumberedCost, invoicedCost,"
@@ -324,10 +323,11 @@ public class AgreementLines {
                 + " invoiceNumber,poLineNumber) VALUES"
                 + " ($1, $2, $3, $4, $5, $6, $7, $8, $9,"
                 + " $10, $11, $12, $13, $14, $15)")
-        .execute(Tuple.of(id, kbTitleId, kbPackageId, type,
-            agreementId, agreementLineId, poLineId, encumberedCost, invoicedCost,
-            fiscalYearRange, subscriptionDateRange, coverageDateRanges, orderType,
-            invoiceNumber, poLineNumber))
+        .execute(Tuple.of(id, line.kbTitleId(), line.kbPackageId(), line.type(),
+            line.agreementId(), line.agreementLineId(), costs.poLineId(), costs.encumberedCost(),
+            period.invoicedCost(), period.fiscalYearRange(), period.subscriptionDateRange(),
+            line.coverageDateRanges(), costs.orderType(), period.invoiceNumber(),
+            costs.poLineNumber()))
         .mapEmpty();
   }
 
@@ -335,110 +335,90 @@ public class AgreementLines {
    * Store an entitlement without a purchase order so its titles remain available for usage
    * reporting.
    */
-  private Future<Void> insertAgreementLine(EusageDb db, UUID agreementId,
-      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-      UUID kbPackageId) {
+  private Future<Void> insertAgreementEntry(EusageDb db, AgreementLine line) {
 
     UUID id = UUID.randomUUID();
     return db.connection().preparedQuery(
-            "INSERT INTO " + db.agreementEntriesTable()
+            "INSERT INTO " + db.subscriptionCostsTable()
                 + "(id, kbTitleId, kbPackageId, type, agreementId, agreementLineId,"
                 + " coverageDateRanges)"
                 + " VALUES($1, $2, $3, $4, $5, $6, $7)")
-        .execute(Tuple.of(id, kbTitleId, kbPackageId, type, agreementId, agreementLineId,
-            coverageDateRanges))
+        .execute(Tuple.of(id, line.kbTitleId(), line.kbPackageId(), line.type(),
+            line.agreementId(), line.agreementLineId(), line.coverageDateRanges()))
         .mapEmpty();
   }
 
   /**
-   * Expand a parsed order line into an agreement entry for each recorded period, retaining a
-   * single entry when no period was available.
+   * Create one entry per invoice line with a subscription period or fiscal year. Keep one
+   * entry for the PO line when no invoice line qualifies.
    */
-  private Future<Void> populateParsedPoLine(EusageDb db, UUID agreementId,
-      UUID agreementLineId, String coverageDateRanges, String type, UUID kbTitleId,
-      UUID kbPackageId, UUID poLineId, JsonObject poResult) {
-
-    JsonArray fiscalYears = poResult.getJsonArray("fiscalYear");
-    JsonArray subscriptionPeriods = poResult.getJsonArray("subscriptionPeriods");
-    JsonArray invoicedPeriods = poResult.getJsonArray("invoicedPeriods");
-    JsonArray invoiceNumbers = poResult.getJsonArray("invoiceNumbers");
-    if (subscriptionPeriods.isEmpty()) {
-      return insertAgreementLine(db, agreementId, agreementLineId,
-          coverageDateRanges, type, kbTitleId, kbPackageId, poLineId, poResult,
-          null, null, null, null);
+  private Future<Void> createAgreementEntriesPerInvoiceLine(
+      EusageDb db, AgreementLine line, SubscriptionCosts costs) {
+    if (costs.periods().isEmpty()) {
+      return insertAgreementEntry(db, line, costs, new SubscriptionPeriod(null, null, null, null));
     }
     Future<Void> future = Future.succeededFuture();
-    for (int i = 0; i < subscriptionPeriods.size(); i++) {
-      String subscriptionDateRange = subscriptionPeriods.getString(i);
-      String fiscalYear = fiscalYears.getString(i);
-      Double invoicedCost = invoicedPeriods.getDouble(i);
-      String invoiceNumber = invoiceNumbers.getString(i);
-      future = future.compose(x -> insertAgreementLine(db, agreementId, agreementLineId,
-          coverageDateRanges, type, kbTitleId, kbPackageId, poLineId, poResult,
-          invoicedCost, invoiceNumber, fiscalYear, subscriptionDateRange));
+    for (SubscriptionPeriod period : costs.periods()) {
+      future = future.compose(na -> insertAgreementEntry(db, line, costs, period));
     }
     return future;
+  }
+
+  record SubscriptionPeriod(String subscriptionDateRange, String fiscalYearRange,
+      Double invoicedCost, String invoiceNumber) {
+  }
+
+  record SubscriptionCosts(UUID poLineId, String poLineNumber, String currency, String orderType,
+      double encumberedCost, double invoicedCost, List<String> allFiscalYears,
+      List<SubscriptionPeriod> periods) {
   }
 
   /**
    * Combine order details, encumbrances and invoice lines into the costs and subscription periods
    * used to populate agreement entries.
    */
-  Future<JsonObject> parsePoLine(JsonObject poLine, RoutingContext ctx) {
-    JsonObject result = new JsonObject();
-    result.put("invoicedCost", 0.0);
-    JsonArray subscriptionPeriods = new JsonArray();
-    result.put("subscriptionPeriods", subscriptionPeriods);
-    JsonArray invoicedPeriods = new JsonArray();
-    JsonArray fiscalYears = new JsonArray();
-    result.put("fiscalYear", fiscalYears);
-    result.put("invoicedPeriods", invoicedPeriods);
-    JsonArray invoiceNumbers = new JsonArray();
-    result.put("invoiceNumbers", invoiceNumbers);
+  Future<SubscriptionCosts> calculatePoLineCosts(JsonObject poLine, RoutingContext ctx) {
     UUID poLineId = UUID.fromString(poLine.getString("poLineId"));
     return lookupOrderLine(poLineId, ctx).compose(orderLine -> {
-      result.put("poLineNumber", orderLine.getString("poLineNumber"));
-      JsonObject cost = orderLine.getJsonObject("cost");
-      result.put("currency", cost.getString("currency"));
-      return getOrderType(orderLine, ctx, result)
-          .compose(x -> getEncumbrance(orderLine.getJsonArray("fundDistribution"), result, ctx))
-          .compose(x -> getAllFiscalYears(orderLine, result, ctx))
-          .compose(x -> lookupInvoiceLines(poLineId, ctx))
-          .compose(invoiceResponse -> {
-            JsonArray invoices = invoiceResponse.getJsonArray("invoiceLines");
-            Future<Void> future = Future.succeededFuture();
-            for (int j = 0; j < invoices.size(); j++) {
-              JsonObject invoiceLine = invoices.getJsonObject(j);
-              // invoiceId is a required property
-              UUID invoiceId = UUID.fromString(invoiceLine.getString("invoiceId"));
-              future = future.compose(x -> getFiscalYearIndex(invoiceId, result, ctx))
-                  .compose(index -> {
-                    String fiscalYear = index != null
-                        ? result.getJsonArray("allFiscalYears").getString(index) : null;
-                    Double thisTotal = invoiceLine.getDouble("total");
-                    if (thisTotal != null) {
-                      result.put("invoicedCost", thisTotal + result.getDouble("invoicedCost"));
-                    }
-                    String range = getRange(invoiceLine, "subscriptionStart", "subscriptionEnd");
-                    if (range != null || fiscalYear != null) {
-                      subscriptionPeriods.add(range);
-                      invoicedPeriods.add(thisTotal != null ? thisTotal : 0.0);
-                      fiscalYears.add(fiscalYear);
-                      StringBuilder invoice = new StringBuilder();
-                      String invoicePrefix = result.getString("folioInvoiceNo");
-                      if (invoicePrefix != null) {
-                        invoice.append(invoicePrefix);
-                        invoice.append("-");
-                      }
-                      invoice.append(invoiceLine.getString("invoiceLineNumber"));
-                      invoiceNumbers.add(invoice.toString());
-                    }
-                    return Future.succeededFuture();
-                  });
-            }
-            return future.map(result);
-          });
+      String number = orderLine.getString("poLineNumber");
+      String currency = orderLine.getJsonObject("cost").getString("currency");
+      JsonArray funds = orderLine.getJsonArray("fundDistribution");
+      return getOrderType(orderLine, ctx).compose(orderType ->
+          getEncumbrance(funds, ctx).compose(encumberedCost ->
+              getAllFiscalYears(orderLine, ctx).compose(fiscalYears -> {
+                List<SubscriptionPeriod> periods = new ArrayList<>();
+                return lookupInvoiceLines(poLineId, ctx)
+                    .compose(response -> collectPeriods(response.getJsonArray("invoiceLines"),
+                        fiscalYears, periods, ctx))
+                    .map(invoicedCosts -> new SubscriptionCosts(
+                        poLineId, number, currency, orderType, encumberedCost, invoicedCosts,
+                        fiscalYears, List.copyOf(periods)));
+              })));
     });
+  }
+
+  /** Include undated invoices in the total even when they have no reportable period. */
+  private Future<Double> collectPeriods(JsonArray invoices, List<String> fiscalYears,
+      List<SubscriptionPeriod> periods, RoutingContext ctx) {
+    Future<Double> total = Future.succeededFuture(0.0);
+    for (int i = 0; i < invoices.size(); i++) {
+      JsonObject invoiceLine = invoices.getJsonObject(i);
+      UUID invoiceId = UUID.fromString(invoiceLine.getString("invoiceId"));
+      total = total.compose(sum -> lookupInvoice(invoiceId, ctx).map(invoice -> {
+        String fiscalYear = getFiscalYear(invoice, fiscalYears);
+        String range = getRange(invoiceLine, "subscriptionStart", "subscriptionEnd");
+        Double amount = invoiceLine.getDouble("total");
+        if (range != null || fiscalYear != null) {
+          String prefix = invoice.getString("folioInvoiceNo");
+          String number = (prefix == null ? "" : prefix + "-")
+              + invoiceLine.getString("invoiceLineNumber");
+          periods.add(new SubscriptionPeriod(range, fiscalYear, amount == null ? 0.0 : amount,
+              number));
+        }
+        return amount == null ? sum : sum + amount;
+      }));
+    }
+    return total;
   }
 
   /**
@@ -460,18 +440,15 @@ public class AgreementLines {
    * Record the purchase order type for cost reporting, defaulting to ongoing when unspecified.
    * @param poLine po line object.
    * @param ctx routing context.
-   * @param result JSON object with "orderType" is being set.
-   * @return future result.
+   * @return purchase order type.
    */
-  Future<Void> getOrderType(JsonObject poLine, RoutingContext ctx, JsonObject result) {
+  Future<String> getOrderType(JsonObject poLine, RoutingContext ctx) {
     String purchaseOrderId = poLine.getString("purchaseOrderId");
     if (purchaseOrderId == null) {
-      result.put("orderType", "Ongoing");
-      return Future.succeededFuture();
+      return Future.succeededFuture("Ongoing");
     }
     return lookupPurchaseOrderLine(UUID.fromString(purchaseOrderId), ctx)
-        .onSuccess(purchase -> result.put("orderType", purchase.getString("orderType", "Ongoing")))
-        .mapEmpty();
+        .map(purchase -> purchase.getString("orderType", "Ongoing"));
   }
 
   /**
@@ -573,9 +550,8 @@ public class AgreementLines {
    * Sum encumbrance transactions across the order line's fund distributions to record its
    * committed cost.
    */
-  Future<Void> getEncumbrance(JsonArray fundDistribution, JsonObject result, RoutingContext ctx) {
-    result.put("encumberedCost", 0.0);
-    Future<Void> future = Future.succeededFuture();
+  Future<Double> getEncumbrance(JsonArray fundDistribution, RoutingContext ctx) {
+    Future<Double> future = Future.succeededFuture(0.0);
     if (fundDistribution == null) {
       return future;
     }
@@ -583,12 +559,8 @@ public class AgreementLines {
       JsonObject fund = fundDistribution.getJsonObject(i);
       String encumbrance = fund.getString("encumbrance");
       if (encumbrance != null) {
-        future = future.compose(x -> lookupTransaction(UUID.fromString(encumbrance), ctx)
-            .map(transaction -> {
-              result.put("encumberedCost",
-                  result.getDouble("encumberedCost") + transaction.getDouble("amount"));
-              return null;
-            }));
+        future = future.compose(sum -> lookupTransaction(UUID.fromString(encumbrance), ctx)
+            .map(transaction -> sum + transaction.getDouble("amount")));
       }
     }
     return future;
@@ -598,25 +570,24 @@ public class AgreementLines {
    * Collect fiscal year ranges from the budgets of the order line's funds so invoices can be
    * assigned to accounting periods.
    */
-  Future<Void> getAllFiscalYears(JsonObject poLine, JsonObject result, RoutingContext ctx) {
+  Future<List<String>> getAllFiscalYears(JsonObject poLine, RoutingContext ctx) {
     Future<Void> future = Future.succeededFuture();
     JsonArray fundDistribution = poLine.getJsonArray("fundDistribution");
-    JsonArray fiscalYears = new JsonArray();
-    result.put("allFiscalYears", fiscalYears);
+    List<String> fiscalYears = new ArrayList<>();
     if (fundDistribution == null) {
-      return Future.succeededFuture();
+      return Future.succeededFuture(List.of());
     }
     for (int i = 0; i < fundDistribution.size(); i++) {
       // fundId is a required property
       UUID fundId = UUID.fromString(fundDistribution.getJsonObject(i).getString("fundId"));
-      future = future.compose(x -> lookupBudgets(fundId, ctx)).compose(budgetCollection -> {
+      future = future.compose(na -> lookupBudgets(fundId, ctx)).compose(budgetCollection -> {
         Future<Void> future1 = Future.succeededFuture();
         JsonArray budgets = budgetCollection.getJsonArray("budgets");
         for (int j = 0; j < budgets.size(); j++) {
           JsonObject budget = budgets.getJsonObject(j);
           // fiscalYearId is a required property
           UUID fiscalYearId = UUID.fromString(budget.getString("fiscalYearId"));
-          future1 = future1.compose(x -> lookupFiscalYear(fiscalYearId, ctx).map(fiscalYear -> {
+          future1 = future1.compose(na -> lookupFiscalYear(fiscalYearId, ctx).map(fiscalYear -> {
             // periodStart, periodEnd are required properties
             fiscalYears.add(getRange(fiscalYear, "periodStart", "periodEnd"));
             return null;
@@ -625,33 +596,22 @@ public class AgreementLines {
         return future1;
       });
     }
-    return future;
+    return future.map(Collections.unmodifiableList(fiscalYears));
   }
 
-  /**
-   * Record the invoice number and find the fiscal year containing the payment date, falling back
-   * to the invoice date. Return {@code null} when no range matches.
-   */
-  Future<Integer> getFiscalYearIndex(UUID invoiceId, JsonObject result, RoutingContext ctx) {
-    return lookupInvoice(invoiceId, ctx).compose(invoice -> {
-      String date = invoice.getString("paymentDate");
-      if (date == null) {
-        date = invoice.getString("invoiceDate");
+  /** Match the payment date, falling back to the invoice date, to the first fiscal year. */
+  private static String getFiscalYear(JsonObject invoice, List<String> fiscalYears) {
+    String date = invoice.getString("paymentDate");
+    if (date == null) {
+      date = invoice.getString("invoiceDate");
+    }
+    LocalDate localDate = LocalDate.parse(date.substring(0, 10));
+    for (String fiscalYear : fiscalYears) {
+      if (fiscalYear != null && new DateRange(fiscalYear).includes(localDate)) {
+        return fiscalYear;
       }
-      result.put("folioInvoiceNo", invoice.getString("folioInvoiceNo"));
-      JsonArray fiscalYears = result.getJsonArray("allFiscalYears");
-      LocalDate localDate = LocalDate.parse(date.substring(0, 10));
-      for (int i = 0; i < fiscalYears.size(); i++) {
-        String fiscalYear = fiscalYears.getString(i);
-        if (fiscalYear != null) {
-          DateRange d = new DateRange(fiscalYears.getString(i));
-          if (d.includes(localDate)) {
-            return Future.succeededFuture(i);
-          }
-        }
-      }
-      return Future.succeededFuture(null);
-    });
+    }
+    return null;
   }
 
   /**

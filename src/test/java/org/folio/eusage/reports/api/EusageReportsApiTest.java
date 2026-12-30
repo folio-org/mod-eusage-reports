@@ -100,10 +100,10 @@ public class EusageReportsApiTest {
   @Test
   public void testPopulateAgreementLine(TestContext context) {
     EusageReportsApi api = new EusageReportsApi(webClient);
-    AgreementLines agreementLines = new AgreementLines(api);
+    AgreementLinesWithCosts agreementLinesWithCosts = new AgreementLinesWithCosts(api);
     UUID agreementId = UUID.randomUUID();
 
-    agreementLines.populateAgreementLine( null, new JsonObject(), agreementId, null)
+    agreementLinesWithCosts.populateAgreementLine( null, new JsonObject(), agreementId, null)
         .onComplete(context.asyncAssertFailure(x ->
             context.assertTrue(x.getMessage().contains("Failed to decode agreement line:"), x.getMessage())));
   }
@@ -219,7 +219,7 @@ public class EusageReportsApiTest {
   static String te32 = "3200000e-0000-4000-8000-000000000000";
 
   private static Future<RowSet<Row>> insertAgreement(String agreementId, String titleId, String packageId, JsonObject values) {
-    return db.pool().preparedQuery("INSERT INTO " + db.agreementEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.subscriptionCostsTable()
             + "(id, agreementId, kbTitleId, kbPackageId, "
             + "orderType, poLineNumber, invoiceNumber, subscriptionDateRange, fiscalYearRange, coverageDateRanges, "
             + "encumberedCost, invoicedCost)"
@@ -236,14 +236,14 @@ public class EusageReportsApiTest {
   }
 
   private static Future<RowSet<Row>> insertPackageEntry(String packageId, String packageName, String titleId) {
-    return db.pool().preparedQuery("INSERT INTO " + db.packageEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.packageMembershipTable()
         + "(kbPackageId, kbPackageName, kbTitleId) VALUES ($1, $2, $3)")
     .execute(Tuple.of(packageId, packageName, titleId));
   }
 
   private static Future<RowSet<Row>> insertTitleSerial(String titleEntryId, String titleId,
       String titleName, String printISSN, String onlineISSN, String publicationType) {
-    return db.pool().preparedQuery("INSERT INTO " + db.titleEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.matchingTable()
             + "(id, kbTitleId, kbTitleName, printISSN, onlineISSN, publicationType)"
             +" VALUES ($1, $2, $3, $4, $5, $6)")
         .execute(Tuple.of(titleEntryId, titleId, titleName, printISSN, onlineISSN, publicationType));
@@ -251,7 +251,7 @@ public class EusageReportsApiTest {
 
   private static Future<RowSet<Row>> insertTitleBook(String titleEntryId,
       String titleId, String titleName, String isbn, String publicationType) {
-    return db.pool().preparedQuery("INSERT INTO " + db.titleEntriesTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.matchingTable()
         + "(id, kbTitleId, kbTitleName, ISBN, publicationType) VALUES ($1, $2, $3, $4, $5)")
     .execute(Tuple.of(titleEntryId, titleId, titleName, isbn, publicationType));
   }
@@ -260,7 +260,7 @@ public class EusageReportsApiTest {
       String dateStart, String dateEnd, String publicationYear,
       boolean openAccess, int uniqueAccessCount, int totalAccessCount) {
 
-    return db.pool().preparedQuery("INSERT INTO " + db.titleDataTable()
+    return db.pool().preparedQuery("INSERT INTO " + db.usageTable()
         + "(id, titleEntryId, usageDateRange, publicationDate, openAccess, uniqueAccessCount, totalAccessCount) "
         + "VALUES ($1, $2, daterange($3::text::date, $4::text::date), $5::text::date, $6, $7, $8)")
     .execute(Tuple.of(UUID.randomUUID(), titleEntryId, dateStart, dateEnd, publicationYear + "-01-01",
@@ -377,6 +377,25 @@ public class EusageReportsApiTest {
 
   private Future<JsonObject> getUseOverTime(Format format, Boolean includeOA, String agreementId, String accessCountPeriod, String start, String end) {
     return new UsageReports().getUseOverTime(db, format, includeOA, agreementId, accessCountPeriod, start, end);
+  }
+
+  @Test
+  public void separateCounterReleases(TestContext context) {
+    db.pool().preparedQuery("INSERT INTO " + db.usageTable()
+        + " (id, titleEntryId, usageDateRange, publicationDate, openAccess,"
+        + " uniqueAccessCount, totalAccessCount, counterRelease, accessMethod)"
+        + " SELECT gen_random_uuid(), $1, '[2050-01-01,2050-02-01)', DATE '2049-01-01',"
+        + " false, 1, 2, version, method FROM (VALUES ('5', 'Regular'),"
+        + " ('5.1', 'Regular'), ('5.1', 'TDM')) AS usage(version, method)")
+        .execute(Tuple.of(te11))
+        .compose(x -> getUseOverTime(Format.JOURNAL, true, a1, null, "2050-01", "2050-01"))
+        .onComplete(context.asyncAssertSuccess(json -> {
+          assertThat(json.getLong("totalItemRequestsTotal"), is(6L));
+          String csv = CsvReports.getUseOverTime2Csv(json, false, false);
+          assertThat(csv, containsString("2050-01,COUNTER release"));
+          assertThat(csv, containsString("Controlled,Total_Item_Requests,2,2,5"));
+          assertThat(csv, containsString("Controlled,Total_Item_Requests,4,4,5.1"));
+        }));
   }
 
   @Test

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -38,7 +39,9 @@ public final class ReqsByPubYear {
 
     rowSet.forEach(row -> {
       Long totalAccessCount = row.getLong("totalaccesscount");
-      if (totalAccessCount != null && totalAccessCount > 0L) {
+      Long uniqueAccessCount = row.getLong("uniqueaccesscount");
+      if ((totalAccessCount != null && totalAccessCount > 0L)
+          || (uniqueAccessCount != null && uniqueAccessCount > 0L)) {
         LocalDate publicationDate = row.getLocalDate("publicationdate");
         String pubPeriodLabel = Periods.periodLabelFloor(publicationDate,
             pubPeriodInMonths, "nopub");
@@ -67,8 +70,8 @@ public final class ReqsByPubYear {
         return;
       }
       kbIds.add(kbId);
-      Long totalAccessCount = row.getLong("totalaccesscount");
-      Long uniqueAccessCount = row.getLong("uniqueaccesscount");
+      long totalAccessCount = Objects.requireNonNullElse(row.getLong("totalaccesscount"), 0L);
+      long uniqueAccessCount = Objects.requireNonNullElse(row.getLong("uniqueaccesscount"), 0L);
       LocalDate usageStart = usePeriods.floorMonths(LocalDate.parse(
           usageDateRange.substring(1, 11)));
       final String usePeriodLabel = usePeriods.periodLabel(usageStart);
@@ -77,8 +80,9 @@ public final class ReqsByPubYear {
       String pubPeriodLabel = Periods.periodLabelFloor(publicationDate, pubPeriodInMonths,
           "nopub");
 
-      String accessType = row.getBoolean("openaccess") ? "OA_Gold" : "Controlled";
-      String itemKey = kbId + "," + usePeriodLabel + "," + accessType;
+      String accessType = UseOverTime.accessType(row);
+      String itemKey = kbId + "," + usePeriodLabel + "," + accessType
+          + "," + row.getString("counterrelease");
       String dupKey = itemKey + "," + publicationDate + "," + usageDateRange;
       Integer idx = pubYearIndexMap.get(pubPeriodLabel);
       if (idx != null) {

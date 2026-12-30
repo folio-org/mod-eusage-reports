@@ -39,6 +39,14 @@ public final class UseOverTime {
         0L, new JsonArray(), periodSize);
   }
 
+  static String accessType(Row row) {
+    String type = row.getString("accesstype");
+    if (type != null) {
+      return type;
+    }
+    return row.getBoolean("openaccess") ? "OA_Gold" : "Controlled";
+  }
+
   private static JsonObject createItem(Row row, String accessType, String metricType,
       Long totalAccessCount, JsonArray accessCountsByPeriods, int periodSize) {
 
@@ -59,6 +67,9 @@ public final class UseOverTime {
     v = row.getString("isbn");
     if (v != null) {
       o.put("ISBN", v);
+    }
+    if (row.getString("counterrelease") != null) {
+      o.put("counterRelease", row.getString("counterrelease"));
     }
     o.put("accessType", accessType)
         .put("metricType", metricType)
@@ -93,8 +104,8 @@ public final class UseOverTime {
         return;
       }
       kbIds.add(kbId);
-      String accessType = row.getBoolean("openaccess") ? "OA_Gold" : "Controlled";
-      String itemKey = kbId + "," + accessType;
+      String accessType = UseOverTime.accessType(row);
+      String itemKey = kbId + "," + accessType + "," + row.getString("counterrelease");
       LocalDate usageStart = usePeriods.floorMonths(LocalDate.parse(
           usageDateRange.substring(1, 11)));
       int idx = usePeriods.getPeriodEntry(usageStart);

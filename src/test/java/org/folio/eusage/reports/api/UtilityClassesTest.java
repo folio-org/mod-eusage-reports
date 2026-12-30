@@ -11,5 +11,7 @@ public class UtilityClassesTest {
     UtilityClassTester.assertUtilityClass(ReqsByDateOfUse.class);
     UtilityClassTester.assertUtilityClass(ReqsByPubYear.class);
     UtilityClassTester.assertUtilityClass(UseOverTime.class);
+    UtilityClassTester.assertUtilityClass(CounterReport45Parser.class);
+    UtilityClassTester.assertUtilityClass(CounterReport51Parser.class);
   }
 }

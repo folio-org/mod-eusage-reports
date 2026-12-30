@@ -81,6 +81,10 @@ erDiagram
         integer uniqueAccessCount
         integer totalAccessCount
         boolean openAccess "NOT NULL"
+        text counterRelease
+        text accessType
+        text accessMethod
+        text dataType
     }
     package_entries {
         uuid kbPackageId
@@ -118,9 +122,30 @@ erDiagram
 
 The `status` table tracks agreement imports independently. Its primary key is the agreement ID shared by the agreement's reporting rows.
 
+### Optional COUNTER metadata
+
+Tenant installation and upgrades add four nullable text columns to `title_data`.
+Each object in the `data` array returned by `GET /eusage-reports/title-data` includes
+only the metadata fields that have stored values.
+
+| Field | Meaning | Example |
+| --- | --- | --- |
+| `counterRelease` | COUNTER release of the source report | `"5.1"` |
+| `accessType` | Access classification of the usage | `"Controlled"` |
+| `accessMethod` | Method used to access the resource | `"Regular"` |
+| `dataType` | COUNTER classification of the resource | `"Journal"` |
+
+The migration leaves existing observations unchanged. The current importer leaves
+these columns empty, so clients should expect the fields to be absent. The
+existing `openAccess` field continues to control filtering. Aggregated reports
+and CSV exports are unchanged.
+
 ### Cost reporting
 
 The tenant also has a view, `aggregated_subscription_costs`, derived from `agreement_entries`. It selects distinct cost records, groups them by agreement, line, resource, type, coverage, order type and subscription start year, and sums invoiced and encumbered costs.
 
-The diagram uses the column spelling in [EusageReportsApi.java](src/main/java/org/folio/eusage/reports/api/EusageReportsApi.java). PostgreSQL folds these unquoted identifiers to lowercase. See `postInit` for the schema, `getTitles` and `getTitlesCost` for the joins, and `populateStatus` for the agreement ID used as the status key.
+See [EusageDb.initialise](src/main/java/org/folio/eusage/reports/api/EusageDb.java) for the schema,
+[UsageReports](src/main/java/org/folio/eusage/reports/api/UsageReports.java) for the joins and
+[AgreementLines.populateStatus](src/main/java/org/folio/eusage/reports/api/AgreementLines.java) for the agreement ID used as the status key.
+PostgreSQL folds the unquoted column names in the diagram to lowercase.
 

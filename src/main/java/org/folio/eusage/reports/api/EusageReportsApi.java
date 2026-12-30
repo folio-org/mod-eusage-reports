@@ -67,12 +67,12 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
         .map(contract -> {
           RouterBuilder routerBuilder = RouterBuilder.create(vertx, contract);
           final UsageReports reports = new UsageReports();
-          addNoValidate(routerBuilder, "getReportTitles", ctx -> getReportTitles(vertx, ctx));
-          add(routerBuilder, "postReportTitles", ctx -> postReportTitles(vertx, ctx));
-          add(routerBuilder, "getReportPackages", ctx -> getReportPackages(vertx, ctx));
+          addNoValidate(routerBuilder, "getReportTitles", ctx -> getMatchingEntries(vertx, ctx));
+          add(routerBuilder, "postReportTitles", ctx -> postMatchEntries(vertx, ctx));
+          add(routerBuilder, "getReportPackages", ctx -> getPackageMemberships(vertx, ctx));
           add(routerBuilder, "postFromCounter", ctx -> postFromCounter(vertx, ctx));
-          add(routerBuilder, "getTitleData", ctx -> getTitleData(vertx, ctx));
-          add(routerBuilder, "getReportData", ctx -> getReportData(vertx, ctx));
+          add(routerBuilder, "getTitleData", ctx -> getTitleUsageData(vertx, ctx));
+          add(routerBuilder, "getReportData", ctx -> getEntitlementsWithCosts(vertx, ctx));
           add(routerBuilder, "postFromAgreement", ctx -> postFromAgreement(vertx, ctx));
           add(routerBuilder, "getUseOverTime", ctx -> reports.getUseOverTime(vertx, ctx));
           add(routerBuilder, "getReqsByDateOfUse", ctx -> reports.getReqsByDateOfUse(vertx, ctx));
@@ -281,7 +281,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * List titles and their knowledge base matches, optionally restricting them to a COUNTER report
    * or provider and returning counts by matching status.
    */
-  Future<Void> getReportTitles(Vertx vertx, RoutingContext ctx) {
+  Future<Void> getMatchingEntries(Vertx vertx, RoutingContext ctx) {
     PgCqlDefinition definition = PgCqlDefinition.create();
     definition.addField("cql.allRecords", new PgCqlFieldAlwaysMatches());
     definition.addField("id", new PgCqlFieldUuid()
@@ -319,7 +319,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     final String counterReportId = ctx.request().getParam("counterReportId");
     final String providerId = ctx.request().getParam("providerId");
     final EusageDb db = EusageDb.instance(vertx, ctx);
-    final String distinctCount = db.titleEntriesTable() + ".id";
+    final String distinctCount = db.matchingTable() + ".id";
     final String query = ctx.request().getParam("query");
     final String facets = ctx.request().getParam("facets");
     String [] facetsList = facets == null
@@ -386,17 +386,17 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
       String providerId, EusageDb db) {
 
     String cqlWhere = pgCqlQuery.getWhereClause();
-    String from = db.titleEntriesTable();
+    String from = db.matchingTable();
     if (counterReportId != null) {
-      from = from + " INNER JOIN " + db.titleDataTable()
-          + " ON titleEntryId = " + db.titleEntriesTable() + ".id"
+      from = from + " INNER JOIN " + db.usageTable()
+          + " ON titleEntryId = " + db.matchingTable() + ".id"
           + " WHERE counterReportId = '" + UUID.fromString(counterReportId) + "'";
       if (cqlWhere != null) {
         from = from + " AND " + cqlWhere;
       }
     } else if (providerId != null) {
-      from = from + " INNER JOIN " + db.titleDataTable()
-          + " ON titleEntryId = " + db.titleEntriesTable() + ".id"
+      from = from + " INNER JOIN " + db.usageTable()
+          + " ON titleEntryId = " + db.matchingTable() + ".id"
           + " WHERE providerId = '" + UUID.fromString(providerId) + "'";
       if (cqlWhere != null) {
         from = from + " AND " + cqlWhere;
@@ -415,7 +415,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * flag defaults to {@code true} so subsequent COUNTER imports preserve the user's decision,
    * including a decision to leave a title unmatched.
    */
-  Future<Void> postReportTitles(Vertx vertx, RoutingContext ctx) {
+  Future<Void> postMatchEntries(Vertx vertx, RoutingContext ctx) {
     ValidatedRequest request = ctx.get(RouterBuilder.KEY_META_DATA_VALIDATED_REQUEST);
     return EusageDb.instanceConnect(vertx, ctx)
         .compose(cdb -> {
@@ -429,7 +429,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
             Boolean kbManualMatch = titleEntry.getBoolean("kbManualMatch", true);
             future = future.compose(x ->
                 cdb.connection().preparedQuery(
-                    "UPDATE " + cdb.titleEntriesTable()
+                    "UPDATE " + cdb.matchingTable()
                         + " SET"
                         + " kbTitleName = $2,"
                         + " kbTitleId = $3,"
@@ -458,7 +458,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
   /**
    * List package memberships so clients can identify the titles covered by a package subscription.
    */
-  Future<Void> getReportPackages(Vertx vertx, RoutingContext ctx) {
+  Future<Void> getPackageMemberships(Vertx vertx, RoutingContext ctx) {
     PgCqlDefinition definition = PgCqlDefinition.create();
     definition.addField("kbPackageId", new PgCqlFieldUuid());
     definition.addField("kbPackageName", new PgCqlFieldText().withFullText());
@@ -472,7 +472,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     PgCqlQuery pgCqlQuery = definition.parse(stringOrNull(parameters.get("query")));
     String cqlWhere = pgCqlQuery.getWhereClause();
 
-    String from = db.packageEntriesTable();
+    String from = db.packageMembershipTable();
     if (cqlWhere != null) {
       from = from + " WHERE " + cqlWhere;
     }
@@ -488,7 +488,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * Stream individual usage records with their source report, provider, dates and request counts
    * for inspection before aggregation.
    */
-  Future<Void> getTitleData(Vertx vertx, RoutingContext ctx) {
+  Future<Void> getTitleUsageData(Vertx vertx, RoutingContext ctx) {
     final ValidatedRequest validatedRequest =
         ctx.get(RouterBuilder.KEY_META_DATA_VALIDATED_REQUEST);
     Map<String,RequestParameter> parameters = validatedRequest.getQuery();
@@ -499,32 +499,39 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     definition.addField("counterReportId", new PgCqlFieldUuid());
 
     EusageDb db = EusageDb.instance(vertx, ctx);
-    String from = db.titleDataTable();
+    String from = db.usageTable();
     PgCqlQuery pgCqlQuery = definition.parse(stringOrNull(parameters.get("query")));
     String cqlWhere = pgCqlQuery.getWhereClause();
     if (cqlWhere != null) {
       from = from + " WHERE " + cqlWhere;
     }
     return streamResult(ctx, db, from, pgCqlQuery.getOrderByClause(), "data",
-        row -> {
-          JsonObject obj = new JsonObject()
-              .put("id", row.getUUID("id"))
-              .put("titleEntryId", row.getUUID("titleentryid"))
-              .put("counterReportId", row.getUUID("counterreportid"))
-              .put("counterReportTitle", row.getString("counterreporttitle"))
-              .put("providerId", row.getUUID("providerid"))
-              .put("usageDateRange", row.getString("usagedaterange"))
-              .put("uniqueAccessCount", row.getInteger("uniqueaccesscount"))
-              .put("totalAccessCount", row.getInteger("totalaccesscount"))
-              .put("openAccess", row.getBoolean("openaccess"));
-          LocalDate publicationDate = row.getLocalDate("publicationdate");
-          if (publicationDate != null) {
-            obj.put("publicationDate",
-                publicationDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
-          }
-          return obj;
-        }
-    );
+        EusageReportsApi::titleDataEntry);
+  }
+
+  static JsonObject titleDataEntry(Row row) {
+    JsonObject obj = new JsonObject()
+        .put("id", row.getUUID("id"))
+        .put("titleEntryId", row.getUUID("titleentryid"))
+        .put("counterReportId", row.getUUID("counterreportid"))
+        .put("counterReportTitle", row.getString("counterreporttitle"))
+        .put("providerId", row.getUUID("providerid"))
+        .put("usageDateRange", row.getString("usagedaterange"))
+        .put("uniqueAccessCount", row.getInteger("uniqueaccesscount"))
+        .put("totalAccessCount", row.getInteger("totalaccesscount"))
+        .put("openAccess", row.getBoolean("openaccess"));
+    LocalDate publicationDate = row.getLocalDate("publicationdate");
+    if (publicationDate != null) {
+      obj.put("publicationDate",
+          publicationDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
+    }
+    for (String field : List.of("counterRelease", "accessType", "accessMethod", "dataType")) {
+      String value = row.getString(field.toLowerCase(java.util.Locale.ROOT));
+      if (value != null) {
+        obj.put(field, value);
+      }
+    }
+    return obj;
   }
 
   /**
@@ -532,7 +539,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * caller.
    */
   Future<Void> postFromCounter(Vertx vertx, RoutingContext ctx) {
-    return new CounterReports50(this).populateCounterReportTitles(vertx, ctx)
+    return new CounterReports(this).populateCounterReportTitles(vertx, ctx)
         .onFailure(x -> log.error(x.getMessage(), x))
         .compose(x -> {
           if (Boolean.TRUE.equals(x)) {
@@ -592,7 +599,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * Stream imported agreement entries so clients can inspect the entitlement, coverage and
    * purchase details used in cost reports.
    */
-  Future<Void> getReportData(Vertx vertx, RoutingContext ctx) {
+  Future<Void> getEntitlementsWithCosts(Vertx vertx, RoutingContext ctx) {
     final ValidatedRequest validatedRequest =
         ctx.get(RouterBuilder.KEY_META_DATA_VALIDATED_REQUEST);
     Map<String,RequestParameter> parameters = validatedRequest.getQuery();
@@ -606,7 +613,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
     definition.addField("agreementId", new PgCqlFieldUuid());
 
     EusageDb db = EusageDb.instance(vertx, ctx);
-    String from = db.agreementEntriesTable();
+    String from = db.subscriptionCostsTable();
     PgCqlQuery pgCqlQuery = definition.parse(stringOrNull(parameters.get("query")));
     String cqlWhere = pgCqlQuery.getWhereClause();
     if (cqlWhere != null) {
@@ -639,7 +646,7 @@ public class EusageReportsApi implements RouterCreator, TenantInitHooks {
    * missing agreement.
    */
   Future<Void> postFromAgreement(Vertx vertx, RoutingContext ctx) {
-    return new AgreementLines(this).populateAgreement(vertx, ctx)
+    return new AgreementLinesWithCosts(this).populateAgreement(vertx, ctx)
         .compose(linesCreated -> {
           if (linesCreated == null) {
             failHandler(404, ctx, "Not found");

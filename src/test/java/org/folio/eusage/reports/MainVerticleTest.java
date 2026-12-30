@@ -14,7 +14,9 @@ import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.folio.okapi.common.XOkapiHeaders;
@@ -26,8 +28,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.emptyOrNullString;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.isEmptyOrNullString;
 import static org.hamcrest.Matchers.startsWith;
 
 @RunWith(VertxUnitRunner.class)
@@ -50,7 +52,10 @@ public class MainVerticleTest {
   static final String otherKbTitleISSN = "1000-2000";
   static final String noMatchKbTitleISSN = "1001-1002";
   static final String noMatchKbTitleISSNstrip = "10011002";
+  private static final Map<UUID, JsonObject> listedReports = new ConcurrentHashMap<>();
   static final UUID goodCounterReportId = UUID.randomUUID();
+  static final UUID missingReleaseId = UUID.randomUUID();
+  static final UUID counterReport51Id = UUID.randomUUID();
   static final UUID otherCounterReportId = UUID.randomUUID();
   static final UUID badJsonCounterReportId = UUID.randomUUID();
   static final UUID badStatusCounterReportId = UUID.randomUUID();
@@ -83,168 +88,181 @@ public class MainVerticleTest {
   @ClassRule
   public static final PostgresRule postgres = new PostgresRule();
 
-  static JsonObject getCounterReportMock(UUID id, int cnt) {
-    JsonObject counterReport = new JsonObject();
-    counterReport.put("id", id.toString());
-    counterReport.put("providerId", usageProviderId.toString());
-    counterReport.put("yearMonth", "2021-01");
-    JsonObject report = new JsonObject();
-    counterReport.put("report", report);
-    report.put("vendor", new JsonObject()
-        .put("id", "This is take vendor")
-        .put("contact", new JsonArray())
-    );
-    report.put("providerId", "not_inspected");
-    report.put("yearMonth", "not_inspected");
-    report.put("name", "JR1");
-    report.put("title", "Journal Report " + cnt);
-    report.put("customer", new JsonArray()
-        .add(new JsonObject()
-            .put("id", "fake customer id")
-            .put(cnt > 1 ? "reportItems" : "Report_Items", new JsonArray()
-                .add(new JsonObject()
-                    .put("itemName", "The cats journal")
-                    .put("itemDataType", "JOURNAL")
-                    .put("itemIdentifier", new JsonArray()
-                        .add(new JsonObject()
-                            .put("type", "DOI")
-                            .put("value", goodDoiValue)
-                        )
-                        .add(new JsonObject()
-                            .put("type", "PRINT_ISSN")
-                            .put("value", goodKbTitleISSN)
-                        )
-                        .add(new JsonObject()
-                            .put("type", "Publication_Date")
-                            .put("value", pubDateSample)
-                        )
-                    )
-                    .put("itemPerformance", new JsonArray()
-                        .add(new JsonObject()
-                            .put("Period", new JsonObject()
-                                .put("End_Date", "2021-01-31")
-                                .put("Begin_Date", "2021-01-01")
-                            )
-                            .put("category", "REQUESTS")
-                            .put("instance", new JsonArray()
-                                .add(new JsonObject()
-                                    .put("count", 5)
-                                    .put("Metric_Type", "Total_Item_Requests")
-                                )
-                                .add(new JsonObject()
-                                    .put("count", 3)
-                                    .put("Metric_Type", "Unique_Item_Requests")
-                                )
-                            )
-                        )
-                    )
-                )
-                .add(new JsonObject()
-                    .put("YOP", pubYearSample)
-                    .put("Access_Type", "OA_Gold")
-                    .put("Title", cnt == -1 ? "The other journal" : "The dogs journal")
-                    .put("itemDataType", "JOURNAL")
-                    .put("Item_ID", new JsonArray()
-                        .add(new JsonObject()
-                            .put("type", "Print_ISSN")
-                            .put("value", "1001-1001")
-                        )
-                        .add(null)
-                        .add(new JsonObject()
-                            .put("type", "Online_ISSN")
-                            .put("value",  cnt == -1 ? otherKbTitleISSN : noMatchKbTitleISSN)
-                        )
-                    )
-                    .put("Performance", new JsonArray()
-                        .add(null)
-                        .add(new JsonObject()
-                            .put("period", new JsonObject()
-                                .put("end", "2021-01-31")
-                                .put("begin", "2021-01-01")
-                            )
-                            .put("category", "REQUESTS")
-                            .put("instance", new JsonArray()
-                                .add(new JsonObject()
-                                    .put("Count", 35)
-                                    .put("Metric_Type", "Total_Item_Requests")
-                                )
-                                .add(null)
-                                .add(new JsonObject()
-                                    .put("Count", 30)
-                                    .put("Metric_Type", "Unique_Item_Requests")
-                                )
-                            )
-                        )
-                    )
-                )
-                .add(new JsonObject()
-                    .put("itemName", "Best " + cnt + " pets of all time")
-                    .put("itemDataType", "JOURNAL")
-                    .put("itemIdentifier", new JsonArray()
-                        .add(new JsonObject()
-                            .put("type", "ISBN")
-                            .put("value", "978-3-16-148410-" + String.format("%d", cnt))
-                        )
-                    )
-                    .put("itemPerformance", new JsonArray()
-                        .add(new JsonObject()
-                            .put("Period", new JsonObject()
-                                .put("End_Date", "2021-01-31")
-                                .put("Begin_Date", "2021-01-01")
-                            )
-                            .put("category", "REQUESTS")
-                            .put("instance", new JsonArray()
-                                .add(new JsonObject()
-                                    .put("count", 135)
-                                    .put("Metric_Type", "Total_Item_Requests")
-                                )
-                                .add(new JsonObject()
-                                    .put("count", 120)
-                                    .put("Metric_Type", "Unique_Item_Requests")
-                                )
-                            )
-                        )
-                    )
-                )
-                .add(new JsonObject()
-                    .put("itemName", "No match")
-                    .put("itemDataType", "JOURNAL")
-                    .put("itemIdentifier", new JsonArray()
-                        .add(new JsonObject()
-                            .put("type", "Proprietary_ID")
-                            .put("value", "10.10ZZ")
-                        )
-                    )
-                    .put("itemPerformance", new JsonArray())
-                )
-                .add(new JsonObject()
-                    .put("Platform", "My Platform")
-                    .put("itemPerformance", new JsonArray())
-                )
-            )
-        )
-    );
-    return counterReport;
+  private static JsonObject counterReport(UUID id, String release, String name, JsonObject report) {
+    return new JsonObject()
+        .put("id", id.toString())
+        .put("providerId", usageProviderId.toString())
+        .put("yearMonth", "2021-01")
+        .put("release", release)
+        .put("reportName", name)
+        .put("report", report);
   }
 
-  static void getCounterReportsChunk(RoutingContext ctx, int offset, int limit, int max, boolean first) {
+  private static JsonObject getCounterReport4Mock(UUID id, int cnt) {
+    JsonArray items = new JsonArray()
+        .add(new JsonObject()
+            .put("itemName", "The cats journal")
+            .put("itemDataType", "JOURNAL")
+            .put("itemIdentifier", new JsonArray()
+                .add(new JsonObject().put("type", "DOI").put("value", goodDoiValue))
+                .add(new JsonObject().put("type", "PRINT_ISSN").put("value", goodKbTitleISSN)))
+            .put("itemPerformance", performance4(5)))
+        .add(new JsonObject()
+            .put("itemName", "The dogs journal")
+            .put("itemDataType", "JOURNAL")
+            .put("itemIdentifier", new JsonArray()
+                .add(new JsonObject().put("type", "PRINT_ISSN").put("value", "1001-1001"))
+                .add(new JsonObject().put("type", "ONLINE_ISSN").put("value", noMatchKbTitleISSN)))
+            .put("itemPerformance", performance4(35)))
+        .add(new JsonObject()
+            .put("itemName", "Best " + cnt + " pets of all time")
+            .put("itemDataType", "JOURNAL")
+            .put("itemIdentifier", new JsonArray()
+                .add(new JsonObject().put("type", "ISBN").put("value", "978-3-16-148410-" + cnt)))
+            .put("itemPerformance", performance4(135)))
+        .add(new JsonObject()
+            .put("itemName", "No match")
+            .put("itemDataType", "JOURNAL")
+            .put("itemIdentifier", new JsonArray()
+                .add(new JsonObject().put("type", "PROPRIETARY").put("value", "10.10ZZ")))
+            .put("itemPerformance", new JsonArray()))
+        .add(new JsonObject().put("itemPlatform", "My Platform"));
+    return counterReport(id, "4", "JR1", new JsonObject()
+        .put("name", "JR1")
+        .put("version", "4")
+        .put("title", "Journal Report " + cnt)
+        .put("customer", new JsonArray().add(new JsonObject()
+            .put("id", "fake customer id")
+            .put("reportItems", items))));
+  }
+
+  private static JsonArray performance4(int total) {
+    return new JsonArray().add(new JsonObject()
+        .put("period", new JsonObject().put("begin", "2021-01-01").put("end", "2021-01-31"))
+        .put("category", "REQUESTS")
+        .put("instance", new JsonArray()
+            .add(new JsonObject().put("metricType", "FT_TOTAL").put("count", total))));
+  }
+
+  private static JsonObject getCounterReport5Mock(UUID id, int cnt) {
+    boolean other = id.equals(otherCounterReportId);
+    JsonArray items = new JsonArray()
+        .add(new JsonObject()
+            .put("Title", "The cats journal")
+            .put("Data_Type", "Journal")
+            .put("Item_ID", new JsonArray()
+                .add(new JsonObject().put("Type", "DOI").put("Value", goodDoiValue))
+                .add(new JsonObject().put("Type", "Print_ISSN").put("Value", goodKbTitleISSN))
+                .add(new JsonObject().put("Type", "Publication_Date").put("Value", pubDateSample)))
+            .put("Performance", performance5(5, 3)))
+        .add(new JsonObject()
+            .put("Title", other ? "The other journal" : "The dogs journal")
+            .put("Data_Type", "Journal")
+            .put("YOP", pubYearSample)
+            .put("Access_Type", "OA_Gold")
+            .put("Item_ID", new JsonArray()
+                .add(new JsonObject().put("Type", "Print_ISSN").put("Value", "1001-1001"))
+                .addNull()
+                .add(new JsonObject().put("Type", "Online_ISSN")
+                    .put("Value", other ? otherKbTitleISSN : noMatchKbTitleISSN)))
+            .put("Performance", performance5(35, 30).addNull()))
+        .add(new JsonObject()
+            .put("Title", "Best " + cnt + " pets of all time")
+            .put("Data_Type", "Book")
+            .put("Item_ID", new JsonArray()
+                .add(new JsonObject().put("Type", "ISBN").put("Value", "978-3-16-148410-" + cnt)))
+            .put("Performance", performance5(135, 120)))
+        .add(new JsonObject()
+            .put("Title", "No match")
+            .put("Data_Type", "Journal")
+            .put("Item_ID", new JsonArray()
+                .add(new JsonObject().put("Type", "Proprietary").put("Value", "10.10ZZ")))
+            .put("Performance", new JsonArray()))
+        .add(new JsonObject().put("Platform", "My Platform"));
+    return counterReport(id, "5", "TR", new JsonObject()
+        .put("Report_Header", new JsonObject().put("Report_ID", "TR").put("Release", "5"))
+        .put("Report_Items", items));
+  }
+
+  private static JsonObject getCounterReport51Mock() {
+    JsonObject report = new JsonObject("""
+        {
+          "Report_Header": {"Report_ID":"TR", "Release":"5.1"},
+          "Report_Items": [{
+            "Title":"The other journal", "Data_Type":"Journal",
+            "Item_ID":{"Online_ISSN":"%s"},
+            "Attribute_Performance":[
+              {"YOP":2023, "Access_Type":"Controlled", "Access_Method":"Regular",
+               "Performance":{"Total_Item_Requests":{"2025-01":12,"2025-02":7},
+                              "Unique_Item_Requests":{"2025-01":8}}},
+              {"YOP":"0001", "Access_Type":"Open", "Access_Method":"TDM",
+               "Performance":{"Total_Item_Requests":{"2025-01":5},
+                              "Unique_Item_Requests":{"2025-01":3}}}
+            ]
+          }]
+        }
+        """.formatted(otherKbTitleISSN));
+    return counterReport(counterReport51Id, "5.1", "TR", report).put("yearMonth", "2025-01");
+  }
+
+  private static JsonArray performance5(int total, int unique) {
+    return new JsonArray().add(new JsonObject()
+        .put("Period", new JsonObject()
+            .put("Begin_Date", "2021-01-01").put("End_Date", "2021-01-31"))
+        .put("Instance", new JsonArray()
+            .add(new JsonObject().put("Metric_Type", "Total_Item_Requests").put("Count", total))
+            .addNull()
+            .add(new JsonObject().put("Metric_Type", "Unique_Item_Requests").put("Count", unique))));
+  }
+
+  static void writeNextCounterReport(
+      RoutingContext ctx, int offset, int limit, int max, boolean first) {
     if (offset >= max || limit <= 0) {
       ctx.response().end("], \"totalRecords\": " + max + "}");
       return;
     }
     String lead = first ? "" : ",";
-    JsonObject counterReport = getCounterReportMock(UUID.randomUUID(), offset + 1);
+    JsonObject counterReport = offset == 0
+        ? getCounterReport5Mock(UUID.randomUUID(), offset + 1)
+        : getCounterReport4Mock(UUID.randomUUID(), offset + 1);
+    if (Boolean.parseBoolean(ctx.request().getParam("tiny"))) {
+      listedReports.put(UUID.fromString(counterReport.getString("id")), counterReport.copy());
+      counterReport.remove("report");
+    }
     ctx.response().write(lead + counterReport.encode())
-        .onComplete(x -> getCounterReportsChunk(ctx, offset + 1, limit - 1, max, false));
+        .onComplete(x -> writeNextCounterReport(ctx, offset + 1, limit - 1, max, false));
   }
 
   static void getCounterReports(RoutingContext ctx) {
     ctx.response().setChunked(true);
     ctx.response().putHeader("Content-Type", "application/json");
+    String filter = ctx.request().getParam("query");
+    if (filter != null && filter.startsWith("id==")) {
+      UUID id = UUID.fromString(filter.substring(4));
+      JsonArray matches = new JsonArray();
+      if (List.of(goodCounterReportId, otherCounterReportId, counterReport51Id,
+          badStatusCounterReportId, badJsonCounterReportId, missingReleaseId).contains(id)) {
+        JsonObject metadata = counterReport(id, id.equals(counterReport51Id) ? "5.1" : "5",
+            "TR", null);
+        metadata.remove("report");
+        if (id.equals(missingReleaseId)) {
+          metadata.remove("release");
+        }
+        matches.add(metadata);
+      }
+      if (!"true".equals(ctx.request().getParam("tiny"))) {
+        ctx.response().setStatusCode(400).end();
+        return;
+      }
+      ctx.response().end(new JsonObject().put("counterReports", matches)
+          .put("totalRecords", matches.size()).encode());
+      return;
+    }
     ctx.response().write("{ \"counterReports\": [ ")
         .onComplete(x -> {
           String limit = ctx.request().getParam("limit");
           String offset = ctx.request().getParam("offset");
+          // Exercise pagination even when the importer requests a larger page.
           int total = 5;
           String query = ctx.request().getParam("query");
           if (query != null) {
@@ -253,23 +271,34 @@ public class MainVerticleTest {
               total = 0;
             }
           }
-          getCounterReportsChunk(ctx, offset == null ? 0 : Integer.parseInt(offset),
-              limit == null ? 10 : Integer.parseInt(limit), total, true);
+          writeNextCounterReport(ctx, offset == null ? 0 : Integer.parseInt(offset),
+              limit == null ? 10 : Math.min(2, Integer.parseInt(limit)), total, true);
         });
+  }
+
+  private static JsonObject reportBodyFirst(JsonObject record) {
+    return new JsonObject().put("report", record.getJsonObject("report")).mergeIn(record);
   }
 
   static void getCounterReport(RoutingContext ctx) {
     String path = ctx.request().path();
     int offset = path.lastIndexOf('/');
     UUID id = UUID.fromString(path.substring(offset + 1));
-    if (id.equals(goodCounterReportId)) {
+    JsonObject listed = listedReports.get(id);
+    if (listed != null) {
+      ctx.response().putHeader("Content-Type", "application/json");
+      ctx.response().end(reportBodyFirst(listed).encode());
+    } else if (id.equals(goodCounterReportId)) {
       ctx.response().setChunked(true);
       ctx.response().putHeader("Content-Type", "application/json");
-      ctx.response().end(getCounterReportMock(id, 0).encode());
+      ctx.response().end(getCounterReport5Mock(id, 0).encode());
+    } else if (id.equals(counterReport51Id)) {
+      ctx.response().putHeader("Content-Type", "application/json");
+      ctx.response().end(reportBodyFirst(getCounterReport51Mock()).encode());
     } else if (id.equals(otherCounterReportId)) {
         ctx.response().setChunked(true);
         ctx.response().putHeader("Content-Type", "application/json");
-        ctx.response().end(getCounterReportMock(id, -1).encode());
+        ctx.response().end(getCounterReport5Mock(id, -1).encode());
     } else  if (id.equals(badStatusCounterReportId)) {
       ctx.response().putHeader("Content-Type", "text/plain");
       ctx.response().setStatusCode(403);
@@ -727,6 +756,32 @@ public class MainVerticleTest {
   }
 
   @Test
+  public void testCounterReportsTiny(TestContext context) {
+    String url = "http://localhost:" + MOCK_PORT + "/counter-reports?limit=2";
+    JsonObject result = new JsonObject(RestAssured.get(url + "&tiny=true")
+        .then().statusCode(200).extract().asString());
+    context.assertEquals(5, result.getInteger("totalRecords"));
+    JsonArray reports = result.getJsonArray("counterReports");
+    context.assertEquals(2, reports.size());
+    for (int i = 0; i < reports.size(); i++) {
+      JsonObject metadata = reports.getJsonObject(i);
+      context.assertFalse(metadata.containsKey("report"));
+      context.assertNotNull(metadata.getString("id"));
+      RestAssured.get("http://localhost:" + MOCK_PORT + "/counter-reports/"
+          + metadata.getString("id")).then().statusCode(200)
+          .body("release", is(metadata.getString("release")))
+          .body("report", Matchers.notNullValue());
+      context.assertEquals(usageProviderId.toString(), metadata.getString("providerId"));
+      context.assertEquals("2021-01", metadata.getString("yearMonth"));
+      context.assertEquals(i == 0 ? "5" : "4", metadata.getString("release"));
+      context.assertEquals(i == 0 ? "TR" : "JR1", metadata.getString("reportName"));
+    }
+    RestAssured.get(url + "&tiny=false").then().statusCode(200)
+        .body("counterReports[0].report.Report_Items", Matchers.notNullValue())
+        .body("counterReports[1].report.customer[0].reportItems", Matchers.notNullValue());
+  }
+
+  @Test
   public void testAdminHealth() {
     RestAssured.given()
         .get("/admin/health")
@@ -1032,6 +1087,87 @@ public class MainVerticleTest {
     context.assertEquals(noUndef, facetValues.getJsonObject(1).getInteger("count"));
     context.assertEquals("ignored", facetValues.getJsonObject(2).getString("value"));
     context.assertEquals(noIgnored, facetValues.getJsonObject(2).getInteger("count"));
+  }
+
+  private void importCounter51(String tenant) {
+    RestAssured.given()
+        .header(XOkapiHeaders.TENANT, tenant)
+        .header(XOkapiHeaders.URL, "http://localhost:" + MOCK_PORT)
+        .contentType("application/json")
+        .body(new JsonObject().put("counterReportId", counterReport51Id.toString()).encode())
+        .post("/eusage-reports/report-titles/from-counter")
+        .then().statusCode(200);
+  }
+
+  private JsonArray counter51Data(String tenant) {
+    String response = RestAssured.given()
+        .header(XOkapiHeaders.TENANT, tenant)
+        .get("/eusage-reports/title-data?query=counterReportId==" + counterReport51Id)
+        .then().statusCode(200).extract().asString();
+    return new JsonObject(response).getJsonArray("data");
+  }
+
+  @Test
+  public void testMissingTinyRelease() {
+    RestAssured.given()
+        .header(XOkapiHeaders.TENANT, "missingrelease")
+        .header(XOkapiHeaders.URL, "http://localhost:" + MOCK_PORT)
+        .contentType("application/json")
+        .body(new JsonObject().put("counterReportId", missingReleaseId.toString()).encode())
+        .post("/eusage-reports/report-titles/from-counter")
+        .then().statusCode(400)
+        .body(containsString("Missing COUNTER release for " + missingReleaseId));
+  }
+
+  @Test
+  public void testCounter51Import(TestContext context) {
+    String tenant = "counter51";
+    tenantOp(context, tenant, new JsonObject().put("module_to", "mod-eusage-reports-1.0.0"), null);
+    importCounter51(tenant);
+    String titleId = RestAssured.given()
+        .header(XOkapiHeaders.TENANT, tenant)
+        .get("/eusage-reports/report-titles?counterReportId=" + counterReport51Id)
+        .then().statusCode(200)
+        .body("titles.size()", is(1))
+        .body("titles[0].kbTitleId", is(otherKbTitleId.toString()))
+        .extract().path("titles[0].id");
+
+    JsonArray rows = counter51Data(tenant);
+    context.assertEquals(3, rows.size());
+    JsonObject observations = new JsonObject();
+    for (int i = 0; i < rows.size(); i++) {
+      JsonObject row = rows.getJsonObject(i);
+      context.assertEquals(titleId, row.getString("titleEntryId"));
+      context.assertEquals("5.1", row.getString("counterRelease"));
+      context.assertEquals("Journal", row.getString("dataType"));
+      boolean open = "Open".equals(row.getString("accessType"));
+      context.assertEquals(open, row.getBoolean("openAccess"));
+      context.assertEquals(open ? "TDM" : "Regular", row.getString("accessMethod"));
+      context.assertEquals(open ? null : "2023-01-01", row.getString("publicationDate"));
+      observations.put(row.getString("accessType") + row.getString("usageDateRange"),
+          List.of(row.getInteger("totalAccessCount"), row.getInteger("uniqueAccessCount")));
+    }
+    context.assertEquals(new JsonObject("""
+        {"Controlled[2025-01-01,2025-02-01)":[12,8],
+         "Controlled[2025-02-01,2025-03-01)":[7,0],
+         "Open[2025-01-01,2025-02-01)":[5,3]}
+        """), observations);
+  }
+
+  @Test
+  public void testCounter51Reimport(TestContext context) {
+    String tenant = "reimport51";
+    tenantOp(context, tenant, new JsonObject().put("module_to", "mod-eusage-reports-1.0.0"), null);
+    importCounter51(tenant);
+    JsonArray original = counter51Data(tenant);
+    context.assertEquals(3, original.size());
+    importCounter51(tenant);
+    JsonArray updated = counter51Data(tenant);
+    context.assertEquals(3, updated.size());
+    for (int i = 0; i < updated.size(); i++) {
+      context.assertEquals(original.getJsonObject(0).getString("titleEntryId"),
+          updated.getJsonObject(i).getString("titleEntryId"));
+    }
   }
 
   @Test
@@ -1352,7 +1488,8 @@ public class MainVerticleTest {
         }
       }
     }
-    context.assertEquals(30, noWithPubDate);
+    // Each of the three imports includes one R5 report with two dated titles.
+    context.assertEquals(6, noWithPubDate);
 
     RestAssured.given()
         .header(XOkapiHeaders.TENANT, tenant)
@@ -1626,7 +1763,7 @@ public class MainVerticleTest {
         .get("/eusage-reports/report-data/status/" + goodAgreementId)
         .then().statusCode(200)
         .body("id", is(goodAgreementId.toString()))
-        .body("lastUpdated", Matchers.not(isEmptyOrNullString()))
+        .body("lastUpdated", Matchers.not(is(emptyOrNullString())))
         .body("active", is(false));
 
     // running the from-agreement twice (wiping out the ond one above)
