@@ -66,7 +66,7 @@ public class AgreementLinesWithCosts {
                             Future<Void> future = Future.succeededFuture();
                             for (int i = 0; i < items.size(); i++) {
                               JsonObject agreementLine = items.getJsonObject(i);
-                              future = future.compose(v ->
+                              future = future.compose(na ->
                                   populateAgreementLine(euDb, agreementLine, agreementId, ctx));
                             }
                             return future.compose(na -> tx.commit()).map(items.size());
@@ -277,7 +277,7 @@ public class AgreementLinesWithCosts {
       JsonArray poLines = agreementLine.getJsonArray("poLines");
       JsonObject currencyObj = new JsonObject();
       if (poLines.isEmpty()) {
-        return future.compose(na -> insertAgreementLine(euDb, line));
+        return future.compose(na -> insertAgreementEntry(euDb, line));
       }
       for (int i = 0; i < poLines.size(); i++) {
         JsonObject poLine = poLines.getJsonObject(i);
@@ -291,7 +291,7 @@ public class AgreementLinesWithCosts {
                     + ") in PO lines " + poLine.encodePrettily());
               }
               currencyObj.put("currency", newCurrency);
-              return createAgreementLinesPerSubscriptionPeriod(
+              return createAgreementEntriesPerInvoiceLine(
                   euDb, line, costs);
             });
       }
@@ -310,7 +310,7 @@ public class AgreementLinesWithCosts {
    * Store an entitlement with its order details and any invoice, fiscal year and subscription
    * period used to calculate cost per use.
    */
-  private Future<Void> insertAgreementLine(EusageDb db, AgreementLine line,
+  private Future<Void> insertAgreementEntry(EusageDb db, AgreementLine line,
       SubscriptionCosts costs, SubscriptionPeriod period) {
     UUID id = UUID.randomUUID();
     return db.connection().preparedQuery(
@@ -335,7 +335,7 @@ public class AgreementLinesWithCosts {
    * Store an entitlement without a purchase order so its titles remain available for usage
    * reporting.
    */
-  private Future<Void> insertAgreementLine(EusageDb db, AgreementLine line) {
+  private Future<Void> insertAgreementEntry(EusageDb db, AgreementLine line) {
 
     UUID id = UUID.randomUUID();
     return db.connection().preparedQuery(
@@ -349,17 +349,17 @@ public class AgreementLinesWithCosts {
   }
 
   /**
-   * Expand a parsed order line into an agreement entry for each recorded period, retaining a
-   * single entry when no period was available.
+   * Create one entry per invoice line with a subscription period or fiscal year. Keep one
+   * entry for the PO line when no invoice line qualifies.
    */
-  private Future<Void> createAgreementLinesPerSubscriptionPeriod(
+  private Future<Void> createAgreementEntriesPerInvoiceLine(
       EusageDb db, AgreementLine line, SubscriptionCosts costs) {
     if (costs.periods().isEmpty()) {
-      return insertAgreementLine(db, line, costs, new SubscriptionPeriod(null, null, null, null));
+      return insertAgreementEntry(db, line, costs, new SubscriptionPeriod(null, null, null, null));
     }
     Future<Void> future = Future.succeededFuture();
     for (SubscriptionPeriod period : costs.periods()) {
-      future = future.compose(na -> insertAgreementLine(db, line, costs, period));
+      future = future.compose(na -> insertAgreementEntry(db, line, costs, period));
     }
     return future;
   }
