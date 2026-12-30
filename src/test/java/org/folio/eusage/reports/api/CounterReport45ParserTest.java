@@ -3,6 +3,7 @@ package org.folio.eusage.reports.api;
 import io.vertx.core.json.JsonObject;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -79,7 +80,7 @@ public class CounterReport45ParserTest {
           "itemPerformance": []
         }
         """);
-    Assert.assertEquals("BOOK", CounterReport45Parser.parseUsage("4", item).get(0).dataType());
+    Assert.assertEquals("BOOK", Objects.requireNonNull(CounterReport45Parser.parseUsage("4", item)).getFirst().dataType());
   }
 
   @Test

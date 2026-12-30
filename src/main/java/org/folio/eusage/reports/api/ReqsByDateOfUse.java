@@ -53,7 +53,7 @@ public final class ReqsByDateOfUse {
       kbIds.add(kbId);
       Long totalAccessCount = row.getLong("totalaccesscount");
       Long uniqueAccessCount = row.getLong("uniqueaccesscount");
-      if (usageDateRange != null && totalAccessCount > 0L) {
+      if (totalAccessCount > 0L || uniqueAccessCount > 0L) {
         LocalDate usageStart = usePeriods.floorMonths(LocalDate.parse(
             usageDateRange.substring(1, 11)));
         int idx = usePeriods.getPeriodEntry(usageStart);
@@ -126,7 +126,7 @@ public final class ReqsByDateOfUse {
         .put("totalRequestsPublicationYearsByPeriod", totalRequestsPublicationYearsByPeriod)
         .put("uniqueRequestsPublicationYearsByPeriod", uniqueRequestsPublicationYearsByPeriod)
         .put("items", items);
-    log.debug("JSON={}", () -> json.encodePrettily());
+    log.debug("JSON={}", json::encodePrettily);
     return json;
   }
 
